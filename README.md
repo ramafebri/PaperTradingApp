@@ -13,9 +13,20 @@ single dollar at risk.
 ![Status](https://img.shields.io/badge/status-pre--launch-orange)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue)
 
-[The pitch](#the-pitch) · [What's built](#whats-built) · [Architecture](#under-the-hood) · [Run it](#run-it) · [Roadmap](#roadmap)
+[App screenshots](#app-screenshots) · [The pitch](#the-pitch) · [What's built](#whats-built) · [Architecture](#under-the-hood) · [Run it](#run-it) · [Roadmap](#roadmap)
 
 </div>
+
+---
+
+## App screenshots
+
+| Market | Trade | Portfolio | History |
+| :---: | :---: | :---: | :---: |
+| [![Market screen](screenshots/thumbs/MarketScreen.png)](screenshots/MarketScreen.png) | [![Trade screen](screenshots/thumbs/TradeScreen.png)](screenshots/TradeScreen.png) | [![Portfolio screen](screenshots/thumbs/PortfolioScreen.png)](screenshots/PortfolioScreen.png) | [![History screen](screenshots/thumbs/HistoryScreen.png)](screenshots/HistoryScreen.png) |
+| **Live market** — price, chart, order book | **Order entry** — market and limit orders | **Performance** — equity, balances, PnL | **Ledger** — every fill, in order |
+
+*Click any screenshot to open the full-size image.*
 
 ---
 
@@ -373,6 +384,7 @@ PaperTradingApp/
 │       └── androidHostTest/   Real-database integration suites
 ├── app/
 │   └── src/androidMain/       Compose screens, theme, Koin wiring, foreground service
+├── screenshots/               App screenshots used in this README
 ├── openspec/                  Product and engineering specifications
 └── gradle/libs.versions.toml  Central dependency and plugin versions
 ```
