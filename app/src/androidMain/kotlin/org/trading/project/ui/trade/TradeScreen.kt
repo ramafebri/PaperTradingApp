@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -522,7 +523,7 @@ private fun OpenOrdersSection(state: AppUiState, dispatch: (AppIntent) -> Unit) 
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(vertical = 12.dp),
+                    modifier = Modifier.padding(vertical = 8.dp),
                 )
                 Box(
                     modifier = Modifier
@@ -533,18 +534,20 @@ private fun OpenOrdersSection(state: AppUiState, dispatch: (AppIntent) -> Unit) 
             }
             Spacer(modifier = Modifier.weight(1f))
             if (state.openOrders.isNotEmpty()) {
-                TextButton(
-                    onClick = { dispatch(AppIntent.CancelAllLimitOrders) },
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(TradingSurface),
-                ) {
-                    Text(
-                        text = "Cancel all",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+                Column(modifier = Modifier.padding(12.dp)) {
+                    TextButton(
+                        onClick = { dispatch(AppIntent.CancelAllLimitOrders) },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(TradingSurface),
+                    ) {
+                        Text(
+                            text = "Cancel all",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             }
         }
@@ -554,7 +557,7 @@ private fun OpenOrdersSection(state: AppUiState, dispatch: (AppIntent) -> Unit) 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 state.openOrders.forEach { order ->

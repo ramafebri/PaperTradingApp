@@ -40,8 +40,6 @@ fun WithdrawScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onClose: ()
             onValueChange = { dispatch(AppIntent.WithdrawAmountChanged(it)) },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("USD amount") },
-            isError = state.withdrawInputError != null,
-            supportingText = { state.withdrawInputError?.let { Text(it) } },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         )

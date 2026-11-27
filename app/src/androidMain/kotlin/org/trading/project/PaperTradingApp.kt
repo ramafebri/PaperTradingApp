@@ -40,6 +40,14 @@ fun PaperTradingApp() {
     var showTopUp by rememberSaveable { mutableStateOf(false) }
     var showWithdraw by rememberSaveable { mutableStateOf(false) }
     val destination = Destination.valueOf(destinationName)
+    val closeTopUp: () -> Unit = {
+        showTopUp = false
+        store.dispatch(AppIntent.DismissTopUp)
+    }
+    val closeWithdraw: () -> Unit = {
+        showWithdraw = false
+        store.dispatch(AppIntent.DismissWithdraw)
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(store) { store.start() }
@@ -63,7 +71,13 @@ fun PaperTradingApp() {
                     Destination.entries.forEach { item ->
                         NavigationBarItem(
                             selected = destination == item,
-                            onClick = { destinationName = item.name },
+                            onClick = {
+                                if (item != destination) {
+                                    if (showTopUp) closeTopUp()
+                                    if (showWithdraw) closeWithdraw()
+                                }
+                                destinationName = item.name
+                            },
                             icon = { Text(item.label.take(1)) },
                             label = { Text(item.label) },
                         )
@@ -75,15 +89,9 @@ fun PaperTradingApp() {
                 OfflineBanner(isVisible = !state.hasInternetConnection)
                 androidx.compose.foundation.layout.Box(modifier = Modifier.weight(1f)) {
                     if (showTopUp) {
-                        TopUpScreen(state, store::dispatch, onClose = {
-                            showTopUp = false
-                            store.dispatch(AppIntent.DismissTopUp)
-                        })
+                        TopUpScreen(state, store::dispatch, onClose = closeTopUp)
                     } else if (showWithdraw) {
-                        WithdrawScreen(state, store::dispatch, onClose = {
-                            showWithdraw = false
-                            store.dispatch(AppIntent.DismissWithdraw)
-                        })
+                        WithdrawScreen(state, store::dispatch, onClose = closeWithdraw)
                     } else when (destination) {
                         Destination.MARKET -> MarketScreen(state, store::dispatch) { side ->
                             store.dispatch(AppIntent.SelectSide(side))

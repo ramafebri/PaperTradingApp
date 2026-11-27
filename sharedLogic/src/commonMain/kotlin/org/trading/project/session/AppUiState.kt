@@ -49,10 +49,8 @@ data class AppUiState(
     val ledgerLoading: Boolean = false,
     val ledgerError: String? = null,
     val topUpAmountInput: String = "",
-    val topUpInputError: String? = null,
     val topUpSubmitting: Boolean = false,
     val withdrawAmountInput: String = "",
-    val withdrawInputError: String? = null,
     val withdrawSubmitting: Boolean = false,
     val orderBookState: OrderBookState = OrderBookState.Loading,
     val openOrders: List<LimitOrder> = emptyList(),
@@ -79,8 +77,13 @@ data class AppUiState(
         }
 
     val canConfirmTopUp: Boolean
-        get() = !topUpSubmitting && wallet != null && topUpInputError == null && topUpAmountInput.isNotEmpty()
+        get() = !topUpSubmitting && wallet != null && TradeMath.parseAmount(topUpAmountInput) != null
 
     val canConfirmWithdraw: Boolean
-        get() = !withdrawSubmitting && wallet != null && withdrawInputError == null && withdrawAmountInput.isNotEmpty()
+        get() {
+            if (withdrawSubmitting) return false
+            val balance = wallet?.usdBalance ?: return false
+            val amount = TradeMath.parseAmount(withdrawAmountInput) ?: return false
+            return amount <= balance
+        }
 }

@@ -40,8 +40,6 @@ fun TopUpScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onClose: () ->
             onValueChange = { dispatch(AppIntent.TopUpAmountChanged(it)) },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("USD amount") },
-            isError = state.topUpInputError != null,
-            supportingText = { state.topUpInputError?.let { Text(it) } },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         )

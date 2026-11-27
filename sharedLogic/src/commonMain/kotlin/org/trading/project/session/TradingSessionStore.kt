@@ -220,14 +220,10 @@ class TradingSessionStore(
         when (intent) {
             is AppIntent.TopUpAmountChanged -> updateTopUpAmount(intent.value)
             AppIntent.ConfirmTopUp -> confirmTopUp()
-            AppIntent.DismissTopUp -> mutableState.update {
-                it.copy(topUpAmountInput = "", topUpInputError = null, topUpSubmitting = false)
-            }
+            AppIntent.DismissTopUp -> mutableState.update { it.copy(topUpAmountInput = "") }
             is AppIntent.WithdrawAmountChanged -> updateWithdrawAmount(intent.value)
             AppIntent.ConfirmWithdraw -> confirmWithdraw()
-            AppIntent.DismissWithdraw -> mutableState.update {
-                it.copy(withdrawAmountInput = "", withdrawInputError = null, withdrawSubmitting = false)
-            }
+            AppIntent.DismissWithdraw -> mutableState.update { it.copy(withdrawAmountInput = "") }
             else -> Unit
         }
     }
@@ -889,20 +885,21 @@ class TradingSessionStore(
     }
 
     private fun updateTopUpAmount(value: String) {
-        val error = if (value.isNotEmpty() && TradeMath.parseAmount(value) == null) "Enter a positive USD amount with at most 2 decimals" else null
-        mutableState.update { it.copy(topUpAmountInput = value, topUpInputError = error) }
+        val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
+        if (!TradeMath.acceptsUsdAmountInput(normalized)) return
+        mutableState.update { it.copy(topUpAmountInput = normalized) }
     }
 
     private fun confirmTopUp() {
         val state = mutableState.value
-        if (state.topUpSubmitting) return
+        if (!state.canConfirmTopUp) return
         val amount = TradeMath.parseAmount(state.topUpAmountInput) ?: return
         mutableState.update { it.copy(topUpSubmitting = true, message = null) }
         scope.launch {
             runCatching { walletStore.topUpUsd(amount, clock.now(), "cash-${orderIdGenerator()}") }
                 .onSuccess { wallet ->
                     mutableState.update {
-                        it.copy(topUpSubmitting = false, topUpAmountInput = "", topUpInputError = null, message = null)
+                        it.copy(topUpSubmitting = false, topUpAmountInput = "", message = null)
                     }
                 }
                 .onFailure { error -> mutableState.update { it.copy(topUpSubmitting = false, message = userMessage(error)) } }
@@ -910,27 +907,21 @@ class TradingSessionStore(
     }
 
     private fun updateWithdrawAmount(value: String) {
-        val parsed = TradeMath.parseAmount(value)
-        val balance = mutableState.value.wallet?.usdBalance
-        val error = when {
-            value.isEmpty() -> null
-            parsed == null -> "Enter a positive USD amount with at most 2 decimals"
-            balance != null && parsed > balance -> "Insufficient USD balance"
-            else -> null
-        }
-        mutableState.update { it.copy(withdrawAmountInput = value, withdrawInputError = error, message = null) }
+        val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
+        if (!TradeMath.acceptsUsdAmountInput(normalized)) return
+        mutableState.update { it.copy(withdrawAmountInput = normalized, message = null) }
     }
 
     private fun confirmWithdraw() {
         val state = mutableState.value
-        if (state.withdrawSubmitting) return
+        if (!state.canConfirmWithdraw) return
         val amount = TradeMath.parseAmount(state.withdrawAmountInput) ?: return
         mutableState.update { it.copy(withdrawSubmitting = true, message = null) }
         scope.launch {
             runCatching { walletStore.withdrawUsd(amount, clock.now(), "cash-${orderIdGenerator()}") }
                 .onSuccess { wallet ->
                     mutableState.update {
-                        it.copy(withdrawSubmitting = false, withdrawAmountInput = "", withdrawInputError = null, message = null)
+                        it.copy(withdrawSubmitting = false, withdrawAmountInput = "", message = null)
                     }
                 }
                 .onFailure { error -> mutableState.update { it.copy(withdrawSubmitting = false, message = userMessage(error)) } }

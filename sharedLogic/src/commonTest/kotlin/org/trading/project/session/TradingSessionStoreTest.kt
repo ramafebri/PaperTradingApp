@@ -393,17 +393,48 @@ class TradingSessionStoreTest {
     }
 
     @Test
-    fun topUpAmountInputValidatesUsdDecimals() = runTest {
+    fun topUpAmountInputRejectsMoreThanTwoDecimals() = runTest {
         val walletStore = FakeWalletStore(trades = emptyList())
         val store = newSessionStore(backgroundScope, walletStore)
         store.start()
         runCurrent()
 
         store.dispatch(AppIntent.TopUpAmountChanged("1.234"))
-        assertEquals("Enter a positive USD amount with at most 2 decimals", store.state.value.topUpInputError)
+        assertEquals("", store.state.value.topUpAmountInput)
 
         store.dispatch(AppIntent.TopUpAmountChanged("250.50"))
-        assertNull(store.state.value.topUpInputError)
+        assertEquals("250.50", store.state.value.topUpAmountInput)
+
+        store.dispatch(AppIntent.TopUpAmountChanged("250.505"))
+        assertEquals("250.50", store.state.value.topUpAmountInput)
+    }
+
+    @Test
+    fun walletAmountInputsNormalizeLeadingDot() = runTest {
+        val walletStore = FakeWalletStore(trades = emptyList())
+        val store = newSessionStore(backgroundScope, walletStore)
+        store.start()
+        runCurrent()
+
+        store.dispatch(AppIntent.TopUpAmountChanged("."))
+        assertEquals("0", store.state.value.topUpAmountInput)
+
+        store.dispatch(AppIntent.WithdrawAmountChanged("."))
+        assertEquals("0", store.state.value.withdrawAmountInput)
+    }
+
+    @Test
+    fun zeroAmountKeepsWalletConfirmsDisabled() = runTest {
+        val walletStore = FakeWalletStore(trades = emptyList())
+        val store = newSessionStore(backgroundScope, walletStore)
+        store.start()
+        runCurrent()
+
+        store.dispatch(AppIntent.TopUpAmountChanged("0.00"))
+        assertEquals(false, store.state.value.canConfirmTopUp)
+
+        store.dispatch(AppIntent.WithdrawAmountChanged("0.00"))
+        assertEquals(false, store.state.value.canConfirmWithdraw)
     }
 
     @Test
@@ -427,35 +458,56 @@ class TradingSessionStoreTest {
     }
 
     @Test
-    fun dismissTopUpClearsInputAndError() = runTest {
+    fun dismissTopUpClearsInput() = runTest {
         val walletStore = FakeWalletStore(trades = emptyList())
         val store = newSessionStore(backgroundScope, walletStore)
         store.start()
         runCurrent()
 
-        store.dispatch(AppIntent.TopUpAmountChanged("abc"))
+        store.dispatch(AppIntent.TopUpAmountChanged("12.34"))
         store.dispatch(AppIntent.DismissTopUp)
 
         assertEquals("", store.state.value.topUpAmountInput)
-        assertNull(store.state.value.topUpInputError)
     }
 
     @Test
-    fun withdrawAmountInputValidatesUsdDecimals() = runTest {
+    fun dismissWhileTopUpInFlightKeepsConfirmLatched() = runTest {
+        val walletStore = FakeWalletStore(trades = emptyList(), mutationDelayMillis = 1_000)
+        val store = newSessionStore(backgroundScope, walletStore)
+        store.start()
+        runCurrent()
+
+        store.dispatch(AppIntent.TopUpAmountChanged("12.34"))
+        store.dispatch(AppIntent.ConfirmTopUp)
+        runCurrent()
+        assertEquals(true, store.state.value.topUpSubmitting)
+
+        store.dispatch(AppIntent.DismissTopUp)
+        runCurrent()
+        assertEquals(true, store.state.value.topUpSubmitting)
+        assertEquals(false, store.state.value.canConfirmTopUp)
+
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertEquals(false, store.state.value.topUpSubmitting)
+    }
+
+    @Test
+    fun withdrawAmountInputRejectsMoreThanTwoDecimals() = runTest {
         val walletStore = FakeWalletStore(trades = emptyList())
         val store = newSessionStore(backgroundScope, walletStore)
         store.start()
         runCurrent()
 
         store.dispatch(AppIntent.WithdrawAmountChanged("1.234"))
-        assertEquals("Enter a positive USD amount with at most 2 decimals", store.state.value.withdrawInputError)
+        assertEquals("", store.state.value.withdrawAmountInput)
 
         store.dispatch(AppIntent.WithdrawAmountChanged("250.50"))
-        assertNull(store.state.value.withdrawInputError)
+        assertEquals("250.50", store.state.value.withdrawAmountInput)
     }
 
     @Test
-    fun withdrawAmountAboveBalanceShowsInsufficientError() = runTest {
+    fun withdrawAmountAboveBalanceKeepsConfirmDisabled() = runTest {
         val walletStore = FakeWalletStore(trades = emptyList(), initialUsd = Decimal.fromLong(100))
         val store = newSessionStore(backgroundScope, walletStore)
         store.start()
@@ -463,8 +515,11 @@ class TradingSessionStoreTest {
 
         store.dispatch(AppIntent.WithdrawAmountChanged("250.50"))
 
-        assertEquals("Insufficient USD balance", store.state.value.withdrawInputError)
+        assertEquals("250.50", store.state.value.withdrawAmountInput)
         assertEquals(false, store.state.value.canConfirmWithdraw)
+
+        store.dispatch(AppIntent.WithdrawAmountChanged("100.00"))
+        assertEquals(true, store.state.value.canConfirmWithdraw)
     }
 
     @Test
@@ -488,17 +543,16 @@ class TradingSessionStoreTest {
     }
 
     @Test
-    fun dismissWithdrawClearsInputAndError() = runTest {
+    fun dismissWithdrawClearsInput() = runTest {
         val walletStore = FakeWalletStore(trades = emptyList())
         val store = newSessionStore(backgroundScope, walletStore)
         store.start()
         runCurrent()
 
-        store.dispatch(AppIntent.WithdrawAmountChanged("abc"))
+        store.dispatch(AppIntent.WithdrawAmountChanged("12.34"))
         store.dispatch(AppIntent.DismissWithdraw)
 
         assertEquals("", store.state.value.withdrawAmountInput)
-        assertNull(store.state.value.withdrawInputError)
     }
 
     @Test
@@ -749,6 +803,7 @@ class TradingSessionStoreTest {
         private val committedTrade: Trade? = null,
         private val initialUsd: Decimal = Decimal.fromLong(10_000),
         private val initialBtc: Decimal = Decimal.ZERO,
+        private val mutationDelayMillis: Long = 0,
     ) : WalletStore {
         private val walletFlow = MutableStateFlow<Wallet?>(null)
         val ledgerPageCalls = mutableListOf<Long?>()
@@ -774,6 +829,7 @@ class TradingSessionStoreTest {
         override suspend fun commit(transition: TradeTransition): Trade = committedTrade ?: transition.trade
 
         override suspend fun topUpUsd(amount: Decimal, now: Instant, idempotencyKey: String): Wallet {
+            if (mutationDelayMillis > 0) delay(mutationDelayMillis)
             val current = requireNotNull(walletFlow.value)
             val updated = current.copy(usdBalance = current.usdBalance + amount, revision = current.revision + 1, updatedAt = now)
             walletFlow.value = updated
@@ -781,6 +837,7 @@ class TradingSessionStoreTest {
         }
 
         override suspend fun withdrawUsd(amount: Decimal, now: Instant, idempotencyKey: String): Wallet {
+            if (mutationDelayMillis > 0) delay(mutationDelayMillis)
             val current = requireNotNull(walletFlow.value)
             require(amount <= current.usdBalance) { "Insufficient USD balance" }
             val updated = current.copy(usdBalance = current.usdBalance - amount, revision = current.revision + 1, updatedAt = now)
