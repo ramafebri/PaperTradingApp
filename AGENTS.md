@@ -1,0 +1,199 @@
+# AGENTS.md
+
+Guidance for AI agents and contributors working in this repository. Read this before changing code. Product intent and change specs live in `openspec/project.md` and `openspec/changes/`; this file covers how to build, test, and modify the code safely.
+
+## Project at a glance
+
+PaperTradingApp is a BTC/USD paper-trading simulator. It uses public Binance market data and a fully local, persistent trading engine. It must never place a real order or require Binance credentials.
+
+- `sharedLogic/`: Kotlin Multiplatform module (Android + iOS). Owns all domain rules, market-data handling, persistence, and application state.
+- `app/`: Android application. Compose UI, Navigation 3, Koin wiring, foreground service.
+- `iosApp/`: SwiftUI app. Observes the exported `SharedLogic` framework and dispatches shared intents.
+- `openspec/`: product decisions, change proposals, designs, and specs.
+- `gradle/libs.versions.toml`: single source of truth for dependency and plugin versions.
+
+## Non-negotiable rules
+
+These are correctness and safety requirements, not style preferences.
+
+1. **Never add real trading.** No API keys, no authentication secrets, no order-submission endpoints. Only public Binance market-data endpoints are allowed.
+2. **Quote currency is USD in the UI.** Binance serves `BTCUSDT`; never surface `USDT` as the wallet currency.
+3. **Only a fresh live WebSocket price may authorize an order.** Cached REST prices, cached candles, and the last WebSocket price after disconnect must never make `canSubmitOrder` true. Freshness is evaluated in `ExecutionEligibility` (10-second threshold) with a monotonic clock.
+4. **All money, quantities, prices, and PnL use `Decimal`.** Never use `Double`, `Float`, `REAL`, `NUMERIC`, or SQL arithmetic for financial values. Convert through `org.trading.project.domain.model.Decimal`; divisions go through `divide34` (34 significant digits, `TOWARDS_ZERO`).
+5. **Wallet mutations and their ledger entries are atomic.** Commit them in one SQLDelight transaction. The trade ledger is append-only.
+6. **Business logic stays in `sharedLogic`.** Compose and SwiftUI must not calculate fills, choose execution prices, mutate balances, or duplicate accounting rules.
+7. **Treat external market data as untrusted.** Validate structure, numeric values, timestamps, and candle ordering at the data boundary.
+8. **No wallet reset.** The single wallet starts with 10,000 USD and 0 BTC and persists across launches.
+
+## Repository map
+
+| Path | Purpose |
+| --- | --- |
+| `sharedLogic/src/commonMain/kotlin/org/trading/project/domain/` | Models, exact-decimal math, portfolio accounting, ports. No frameworks. |
+| `sharedLogic/src/commonMain/kotlin/org/trading/project/data/` | Binance REST/WebSocket clients and parsers, repositories, SQLDelight stores. |
+| `sharedLogic/src/commonMain/kotlin/org/trading/project/session/` | `TradingSessionStore`, intents, UI state, executor, limit-order manager, eligibility. |
+| `sharedLogic/src/commonMain/sqldelight/` | `.sq` schema and versioned `.sqm` migrations. |
+| `sharedLogic/src/androidMain/`, `iosMain/` | Platform drivers, clocks, connectivity, networking engines, iOS session adapter. |
+| `sharedLogic/src/commonTest/` | Pure unit tests for math, parsing, validation, state. |
+| `sharedLogic/src/androidHostTest/` | Integration tests using the real SQLite schema and stores; only network, clock, and foreground signals are faked. |
+| `sharedLogic/src/iosTest/` | iOS driver test; requires macOS/Xcode. |
+| `app/src/androidMain/` | Compose screens, theme, Koin `AppModule`, `MainActivity`, foreground service. |
+| `app/src/androidUnitTest/` | Robolectric tests, including the Koin wiring test. |
+| `iosApp/iosApp/` | SwiftUI views and `TradingSessionModel`. |
+
+## Build, test, and verify
+
+Use the Gradle wrapper. On Windows use `.\gradlew.bat`; on macOS/Linux use `./gradlew`.
+
+```bash
+# Android debug build
+./gradlew :app:assembleDebug
+
+# Shared logic unit tests (pure common tests)
+./gradlew :sharedLogic:testAndroidHostTest
+
+# Android app unit/Robolectric tests
+./gradlew :app:testDebugUnitTest
+
+# Both test suites
+./gradlew :sharedLogic:testAndroidHostTest :app:testDebugUnitTest
+```
+
+Quality checks are **report-only** today; they do not fail the build.
+
+```bash
+./gradlew detekt
+./gradlew :app:lintDebug
+./gradlew koverHtmlReport
+```
+
+Reports land in `<module>/build/reports/` (`detekt`, `lint-results-debug.*`, `kover`).
+
+The live Binance contract test is skipped by default. Run it only when you intentionally want to verify public endpoints:
+
+```bash
+LIVE_BINANCE_TEST=true ./gradlew :sharedLogic:testAndroidHostTest --tests "*LiveBinanceContractTest"
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:LIVE_BINANCE_TEST = "true"
+.\gradlew.bat :sharedLogic:testAndroidHostTest --tests "*LiveBinanceContractTest"
+```
+
+iOS compilation from Gradle works on any host, but linking and running the simulator require macOS/Xcode:
+
+```bash
+./gradlew :sharedLogic:compileKotlinIosSimulatorArm64
+```
+
+Do not claim iOS UI behavior was verified without macOS/Xcode.
+
+## Where changes belong
+
+| Change | Location |
+| --- | --- |
+| Trading rules, cost basis, PnL, validation | `sharedLogic/.../domain/` |
+| Binance parsing, caching, database access | `sharedLogic/.../data/` |
+| Orchestration, intents, UI state, order execution | `sharedLogic/.../session/` |
+| Android screens and navigation | `app/src/androidMain/.../ui/` |
+| Android dependency wiring | `app/src/androidMain/.../di/AppModule.kt` |
+| iOS presentation | `iosApp/iosApp/` |
+| Dependency/plugin versions | `gradle/libs.versions.toml` |
+| Product decisions and specs | `openspec/` |
+
+Prefer extending existing abstractions over adding parallel ones. `TradingPorts.kt` defines the persistence/network boundaries; add a port there before adding a platform-specific dependency to `session`.
+
+## Architecture and dependency rules
+
+`sharedLogic` uses Clean Architecture-style package layering with MVI-flavored unidirectional data flow.
+
+```text
+domain  <-  data  <-  session  <-  app (Compose) / iosApp (SwiftUI)
+```
+
+- `domain` may import only the Kotlin standard library, kotlinx-datetime, and bignum.
+- `data` depends on `domain`.
+- `session` depends on `domain` and `data` interfaces/implementations.
+- Native UI depends only on `session` and `domain.model`.
+- Module and source-set boundaries provide compile-time enforcement; do not weaken them with convenience imports.
+
+State flow:
+
+```text
+UI event -> AppIntent -> TradingSessionStore.dispatch -> AppUiState (StateFlow) -> UI render
+```
+
+- Screens receive an immutable `AppUiState` and a `dispatch: (AppIntent) -> Unit` callback.
+- Add new user actions as `AppIntent` variants in `sharedLogic/.../session/AppIntent.kt`.
+- Add derived UI flags inside `AppUiState` (for example `canSubmitOrder`) rather than in Compose.
+- Never expose mutable state or repositories directly to the UI.
+
+## Coding conventions
+
+- Kotlin official style (`kotlin.code.style=official`), 4-space indentation, trailing commas in multi-line declarations.
+- Keep packages under `org.trading.project`; follow the existing subpackage layout.
+- Name screens `XxxScreen`, intents as verbs (`SubmitOrder`, `CancelLimitOrder`), state as a single `AppUiState`.
+- Prefer immutable `data class` models and `StateFlow`/`Flow`. No RxJava or callback-based APIs in `commonMain`.
+- Rethrow `CancellationException` in every catch-all. Use `recoverOperation` / `userMessage` from `session/DiagnosticLogger.kt` for recoverable failures.
+- Use kotlinx-datetime `Instant` for wall-clock timestamps; use `TimeSource.Monotonic`/`TimeMark` for freshness and elapsed-time checks. Never use wall-clock time for freshness.
+- Keep every Kotlin file at or below **500 lines**, production and test. Split by responsibility along package boundaries.
+- Write KDoc only where behavior is non-obvious (accounting invariants, migration normalization, concurrency). Do not add narration comments.
+- Use existing helpers before adding new ones (`divide34`, `roundedForDisplay`, `TradeMath`, `PortfolioAccounting`, `TradeStatistics`).
+
+## Persistence and migrations
+
+- Schema lives in `sharedLogic/src/commonMain/sqldelight/org/trading/project/data/persistence/*.sq`.
+- Decimal columns use `TEXT AS Decimal` with `DecimalAdapter`; store canonical plain strings.
+- Timestamps are UTC epoch milliseconds (`Long`) and convert to/from `Instant` at the store boundary.
+- `verifyMigrations = true` and schema snapshots live in `.../sqldelight/databases/N.db`.
+- To change the schema:
+  1. Update the relevant `.sq` file.
+  2. Add the next `N.sqm` migration (numbers are sequential; never edit an old migration).
+  3. Add or update the schema snapshot used for verification.
+  4. Add a migration test in `androidHostTest` when data is transformed.
+- Keep wallet balances, reservations, cost basis, and ledger rows consistent within one transaction.
+- Never persist a `can_trade` or `is_fresh` flag; eligibility is in-memory and derived.
+- Generated SQLDelight classes are build output. Do not edit them or commit generated sources.
+
+Important wallet semantics: `usdBalance` and `btcBalance` are **available** amounts. `totalUsd`, `totalBtc`, and `totalCostBasis` include amounts reserved by open limit orders.
+
+## Testing expectations
+
+- Add `commonTest` coverage for pure rules: parsing, decimal math, fees/slippage invariants, insufficient funds/assets, average entry price, realized/unrealized PnL, candle validation, and state transitions.
+- Add `androidHostTest` integration coverage when persistence, transactions, migrations, or session wiring changes. Use `SessionTestHarness` and the real SQLDelight schema; replace only network feeds, clock, and foreground signals.
+- Keep `app` tests focused on wiring and lifecycle behavior; do not duplicate domain logic there.
+- A behavior change is not done until the relevant test is added or updated.
+- Verify that no buy or sell path sends a trading network request.
+- Manual checks for reconnects, background/foreground transitions, process restart, and offline use are expected for user-visible changes.
+
+## Common pitfalls
+
+- Do not make trading depend on the 24-hour ticker. It is display-only and refreshes independently.
+- Do not treat a reconnected WebSocket session as fresh automatically; a new live snapshot with a current session ID is required.
+- Do not round stored values. Round only for display with `roundedForDisplay`/`TradeMath.displayUsd`.
+- Do not use an average-entry intermediate for cost-basis relief; use direct prorata allocation.
+- Do not add a platform-specific type to a `commonMain` signature. Use a port in `domain/port/`.
+- Do not bypass `TradingSessionStore` from the UI, even for simple actions.
+- Do not edit `local.properties`, build outputs, `.gradle`, `.kotlin`, or `.idea`; they are local/generated.
+- Do not add dependencies directly to a module; record the version in `gradle/libs.versions.toml` first.
+
+## Workflow
+
+1. Read `openspec/project.md` and the relevant change folder before implementing a feature.
+2. For non-trivial work, update or create a change proposal/spec rather than silently changing product behavior.
+3. Implement the smallest change that respects the dependency rules and invariants.
+4. Run the targeted tests, then `:app:assembleDebug` for Android changes.
+5. Update `README.md` or `openspec/` when commands, architecture, or behavior change.
+6. Report what was verified and what could not be verified (for example, iOS on a non-macOS host).
+
+## Definition of done
+
+- Relevant unit/integration tests pass; new behavior has coverage.
+- No business logic added to Compose or SwiftUI.
+- Decimal and time rules followed; no floating-point money math.
+- Loading, empty, offline, stale, and recoverable-error states handled where relevant.
+- No secrets, real order endpoints, or credential requirements introduced.
+- No Kotlin file exceeds 500 lines.
+- SQLDelight migrations and schema snapshots are consistent when the schema changes.
