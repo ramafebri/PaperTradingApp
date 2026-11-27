@@ -1,0 +1,29 @@
+import org.trading.project.domain.model.Decimal;
+
+CREATE TABLE cash_flow (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('DEPOSIT', 'WITHDRAWAL', 'SERIES_START')),
+    usd_amount TEXT AS Decimal NOT NULL,
+    btc_amount TEXT AS Decimal NOT NULL DEFAULT '0',
+    occurred_at_epoch_ms INTEGER NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE
+);
+
+CREATE INDEX cash_flow_occurred_at ON cash_flow(occurred_at_epoch_ms);
+
+insertCashFlow:
+INSERT OR IGNORE INTO cash_flow (
+    kind, usd_amount, btc_amount, occurred_at_epoch_ms, idempotency_key
+) VALUES (?, ?, ?, ?, ?);
+
+selectCashFlowByKey:
+SELECT * FROM cash_flow WHERE idempotency_key = :idempotencyKey;
+
+selectCashFlows:
+SELECT * FROM cash_flow ORDER BY occurred_at_epoch_ms ASC, id ASC;
+
+selectSeriesStart:
+SELECT * FROM cash_flow
+WHERE kind = 'SERIES_START'
+ORDER BY occurred_at_epoch_ms DESC, id DESC
+LIMIT 1;

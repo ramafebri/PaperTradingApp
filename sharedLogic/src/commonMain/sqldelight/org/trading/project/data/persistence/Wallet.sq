@@ -1,0 +1,82 @@
+import org.trading.project.domain.model.Decimal;
+
+CREATE TABLE wallet (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    usd_balance TEXT AS Decimal NOT NULL,
+    btc_balance TEXT AS Decimal NOT NULL,
+    remaining_cost_basis TEXT AS Decimal NOT NULL,
+    realized_pnl TEXT AS Decimal NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    created_at_epoch_ms INTEGER NOT NULL,
+    updated_at_epoch_ms INTEGER NOT NULL,
+    reserved_usd TEXT AS Decimal NOT NULL DEFAULT '0',
+    reserved_btc TEXT AS Decimal NOT NULL DEFAULT '0',
+    reserved_cost_basis TEXT AS Decimal NOT NULL DEFAULT '0'
+);
+
+CREATE TABLE trade (
+    ledger_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    local_order_id TEXT NOT NULL UNIQUE,
+    wallet_id INTEGER NOT NULL DEFAULT 1,
+    side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+    execution_price TEXT AS Decimal NOT NULL,
+    btc_quantity TEXT AS Decimal NOT NULL,
+    usd_amount TEXT AS Decimal NOT NULL,
+    fee_usd TEXT AS Decimal NOT NULL DEFAULT '0' CHECK (fee_usd = '0'),
+    price_source_at_epoch_ms INTEGER NOT NULL,
+    price_received_at_epoch_ms INTEGER NOT NULL,
+    recorded_at_epoch_ms INTEGER NOT NULL,
+    FOREIGN KEY (wallet_id) REFERENCES wallet(id) ON DELETE RESTRICT
+);
+
+CREATE TRIGGER trade_append_only_update
+BEFORE UPDATE ON trade
+BEGIN
+    SELECT RAISE(ABORT, 'trade ledger is append-only');
+END;
+
+CREATE TRIGGER trade_append_only_delete
+BEFORE DELETE ON trade
+BEGIN
+    SELECT RAISE(ABORT, 'trade ledger is append-only');
+END;
+
+initialize:
+INSERT OR IGNORE INTO wallet (
+    id, usd_balance, btc_balance, remaining_cost_basis, realized_pnl,
+    revision, created_at_epoch_ms, updated_at_epoch_ms
+) VALUES (1, '10000', '0', '0', '0', 0, :nowEpochMs, :nowEpochMs);
+
+selectWallet:
+SELECT * FROM wallet WHERE id = 1;
+
+selectTradeByOrderId:
+SELECT * FROM trade WHERE local_order_id = :localOrderId;
+
+insertTrade:
+INSERT INTO trade (
+    local_order_id, wallet_id, side, execution_price, btc_quantity, usd_amount,
+    fee_usd, price_source_at_epoch_ms, price_received_at_epoch_ms, recorded_at_epoch_ms
+) VALUES (?, 1, ?, ?, ?, ?, '0', ?, ?, ?);
+
+updateWallet:
+UPDATE wallet SET
+    usd_balance = :usdBalance,
+    btc_balance = :btcBalance,
+    remaining_cost_basis = :remainingCostBasis,
+    realized_pnl = :realizedPnl,
+    reserved_usd = :reservedUsd,
+    reserved_btc = :reservedBtc,
+    reserved_cost_basis = :reservedCostBasis,
+    revision = revision + 1,
+    updated_at_epoch_ms = :updatedAtEpochMs
+WHERE id = 1 AND revision = :expectedRevision;
+
+allTradesAscending:
+SELECT * FROM trade ORDER BY ledger_id ASC;
+
+newestLedgerPage:
+SELECT * FROM trade ORDER BY ledger_id DESC LIMIT :limit;
+
+olderLedgerPage:
+SELECT * FROM trade WHERE ledger_id < :beforeLedgerId ORDER BY ledger_id DESC LIMIT :limit;

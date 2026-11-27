@@ -1,0 +1,37 @@
+import org.trading.project.domain.model.Decimal;
+
+CREATE TABLE limit_order (
+    local_order_id TEXT NOT NULL PRIMARY KEY,
+    side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+    limit_price TEXT AS Decimal NOT NULL,
+    quantity TEXT AS Decimal NOT NULL,
+    usd_value TEXT AS Decimal NOT NULL,
+    reserved_cost_basis TEXT AS Decimal NOT NULL DEFAULT '0',
+    filled_quantity TEXT AS Decimal NOT NULL DEFAULT '0',
+    status TEXT NOT NULL CHECK (status IN ('OPEN', 'FILLED', 'CANCELLED')),
+    created_at_epoch_ms INTEGER NOT NULL,
+    updated_at_epoch_ms INTEGER NOT NULL
+);
+
+CREATE INDEX limit_order_status ON limit_order(status);
+
+insertOrder:
+INSERT INTO limit_order (
+    local_order_id, side, limit_price, quantity, usd_value,
+    reserved_cost_basis, filled_quantity, status, created_at_epoch_ms, updated_at_epoch_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectOpenOrders:
+SELECT * FROM limit_order
+WHERE status = 'OPEN'
+ORDER BY created_at_epoch_ms DESC;
+
+selectByOrderId:
+SELECT * FROM limit_order WHERE local_order_id = :localOrderId;
+
+updateStatus:
+UPDATE limit_order SET
+    status = :status,
+    filled_quantity = :filledQuantity,
+    updated_at_epoch_ms = :updatedAtEpochMs
+WHERE local_order_id = :localOrderId AND status = 'OPEN';

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">PaperTradingApp</string>
+    <string name="trade_stream_channel_name">Live prices</string>
+    <string name="trade_stream_notification_title">Live BTC price</string>
+    <string name="trade_stream_notification_text">Streaming live prices in the background</string>
+    <string name="trade_stream_stop">Stop</string>
+</resources>

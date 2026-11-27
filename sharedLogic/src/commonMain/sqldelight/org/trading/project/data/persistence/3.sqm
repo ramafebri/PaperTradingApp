@@ -1,0 +1,24 @@
+CREATE TABLE cash_flow (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('DEPOSIT', 'WITHDRAWAL', 'SERIES_START')),
+    usd_amount TEXT NOT NULL,
+    btc_amount TEXT NOT NULL DEFAULT '0',
+    occurred_at_epoch_ms INTEGER NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE
+);
+
+CREATE INDEX cash_flow_occurred_at ON cash_flow(occurred_at_epoch_ms);
+
+CREATE TABLE equity_point (
+    at_epoch_ms INTEGER NOT NULL PRIMARY KEY,
+    total_equity TEXT NOT NULL,
+    usd_total TEXT NOT NULL,
+    btc_total TEXT NOT NULL,
+    mark_price TEXT NOT NULL
+);
+
+ALTER TABLE wallet ADD COLUMN reserved_usd TEXT NOT NULL DEFAULT '0';
+ALTER TABLE wallet ADD COLUMN reserved_btc TEXT NOT NULL DEFAULT '0';
+ALTER TABLE wallet ADD COLUMN reserved_cost_basis TEXT NOT NULL DEFAULT '0';
+
+DROP TABLE equity_snapshot;

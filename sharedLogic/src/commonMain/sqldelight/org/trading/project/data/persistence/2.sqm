@@ -1,0 +1,14 @@
+CREATE TABLE limit_order (
+    local_order_id TEXT NOT NULL PRIMARY KEY,
+    side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+    limit_price TEXT NOT NULL,
+    quantity TEXT NOT NULL,
+    usd_value TEXT NOT NULL,
+    reserved_cost_basis TEXT NOT NULL DEFAULT '0',
+    filled_quantity TEXT NOT NULL DEFAULT '0',
+    status TEXT NOT NULL CHECK (status IN ('OPEN', 'FILLED', 'CANCELLED')),
+    created_at_epoch_ms INTEGER NOT NULL,
+    updated_at_epoch_ms INTEGER NOT NULL
+);
+
+CREATE INDEX limit_order_status ON limit_order(status);

@@ -1,0 +1,61 @@
+import org.trading.project.domain.model.Decimal;
+
+CREATE TABLE candle_cache (
+    symbol TEXT NOT NULL CHECK (symbol = 'BTCUSDT'),
+    interval_code TEXT NOT NULL CHECK (interval_code IN ('1m', '15m', '1h', '1d', '1w', '1M')),
+    last_cache_write_at_epoch_ms INTEGER NOT NULL,
+    last_rest_refresh_at_epoch_ms INTEGER,
+    PRIMARY KEY (symbol, interval_code)
+);
+
+CREATE TABLE candle (
+    symbol TEXT NOT NULL,
+    interval_code TEXT NOT NULL,
+    open_time_epoch_ms INTEGER NOT NULL,
+    close_time_epoch_ms INTEGER NOT NULL,
+    open_price TEXT AS Decimal NOT NULL,
+    high_price TEXT AS Decimal NOT NULL,
+    low_price TEXT AS Decimal NOT NULL,
+    close_price TEXT AS Decimal NOT NULL,
+    base_asset_volume TEXT AS Decimal NOT NULL,
+    PRIMARY KEY (symbol, interval_code, open_time_epoch_ms),
+    FOREIGN KEY (symbol, interval_code) REFERENCES candle_cache(symbol, interval_code) ON DELETE CASCADE,
+    CHECK (close_time_epoch_ms > open_time_epoch_ms)
+);
+
+selectCache:
+SELECT * FROM candle_cache WHERE symbol = :symbol AND interval_code = :intervalCode;
+
+selectCandles:
+SELECT * FROM candle
+WHERE symbol = :symbol AND interval_code = :intervalCode
+ORDER BY open_time_epoch_ms ASC;
+
+ensureCache:
+INSERT OR IGNORE INTO candle_cache (symbol, interval_code, last_cache_write_at_epoch_ms)
+VALUES (:symbol, :intervalCode, :nowEpochMs);
+
+upsertCandle:
+INSERT OR REPLACE INTO candle (
+    symbol, interval_code, open_time_epoch_ms, close_time_epoch_ms,
+    open_price, high_price, low_price, close_price, base_asset_volume
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+refreshMetadata:
+UPDATE candle_cache SET
+    last_cache_write_at_epoch_ms = :nowEpochMs,
+    last_rest_refresh_at_epoch_ms = :nowEpochMs
+WHERE symbol = :symbol AND interval_code = :intervalCode;
+
+liveMetadata:
+UPDATE candle_cache SET last_cache_write_at_epoch_ms = :nowEpochMs
+WHERE symbol = :symbol AND interval_code = :intervalCode;
+
+prune:
+DELETE FROM candle
+WHERE symbol = :symbol AND interval_code = :intervalCode
+AND open_time_epoch_ms NOT IN (
+    SELECT open_time_epoch_ms FROM candle
+    WHERE symbol = :symbol AND interval_code = :intervalCode
+    ORDER BY open_time_epoch_ms DESC LIMIT 500
+);

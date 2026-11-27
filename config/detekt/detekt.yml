@@ -1,0 +1,45 @@
+# Report-only detekt configuration.
+# Existing findings are intentionally left in place; nothing here enables a gate.
+# The overrides below only remove known noise from Compose naming and from
+# test source sets, which are exempt from the project's 500-line file rule,
+# and enable unused-import reporting (inactive by default in detekt 1.23).
+
+naming:
+  FunctionNaming:
+    # Compose UI functions are PascalCase by convention.
+    functionPattern: '[a-zA-Z][a-zA-Z0-9]*'
+
+complexity:
+  LargeClass:
+    excludes:
+      - '**/commonTest/**'
+      - '**/androidHostTest/**'
+      - '**/androidUnitTest/**'
+      - '**/iosTest/**'
+  LongMethod:
+    excludes:
+      - '**/commonTest/**'
+      - '**/androidHostTest/**'
+      - '**/androidUnitTest/**'
+      - '**/iosTest/**'
+  TooManyFunctions:
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+      - '**/commonTest/**'
+      - '**/jvmTest/**'
+      - '**/androidHostTest/**'
+      - '**/androidUnitTest/**'
+      - '**/androidInstrumentedTest/**'
+      - '**/jsTest/**'
+      - '**/iosTest/**'
+  CyclomaticComplexMethod:
+    excludes:
+      - '**/commonTest/**'
+      - '**/androidHostTest/**'
+      - '**/androidUnitTest/**'
+      - '**/iosTest/**'
+
+style:
+  UnusedImports:
+    active: true

@@ -1,0 +1,66 @@
+package org.trading.project.domain.math
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+import org.trading.project.domain.model.AmountPreset
+import org.trading.project.domain.model.Decimal
+import org.trading.project.domain.model.OrderSide
+import org.trading.project.domain.model.Wallet
+import org.trading.project.domain.model.divide34
+
+class TradeMathTest {
+    @Test
+    fun divisionUsesThirtyFourDigitsTowardsZero() {
+        assertEquals("0.3333333333333333333333333333333333", divide34(Decimal.ONE, Decimal.parse("3")).toPlainString())
+        assertEquals("-0.3333333333333333333333333333333333", divide34(Decimal.parse("-1"), Decimal.parse("3")).toPlainString())
+    }
+
+    @Test
+    fun amountParsingRejectsUnsafeFormats() {
+        assertEquals("12.34", TradeMath.parseAmount("12.34")?.toPlainString())
+        listOf("", "0", "-1", "+1", "1e2", "1,000", "1.234", ".5", "01").forEach { assertNull(TradeMath.parseAmount(it), it) }
+    }
+
+    @Test
+    fun btcAmountParsingAllowsEightDecimals() {
+        assertEquals("0.00000001", TradeMath.parseBtcAmount("0.00000001")?.toPlainString())
+        assertEquals("1.12345678", TradeMath.parseBtcAmount("1.12345678")?.toPlainString())
+        listOf("", "0", "-1", "+1", "1e2", "1,000", "1.123456789", ".5", "01").forEach { assertNull(TradeMath.parseBtcAmount(it), it) }
+    }
+
+    @Test
+    fun maxSellFloorsToSatoshisAndLeavesDust() {
+        val wallet = wallet(btc = "0.123456789")
+        val amount = TradeMath.preset(OrderSide.SELL, AmountPreset.MAX, wallet)
+        assertEquals("0.12345678", amount.toPlainString())
+        assertTrue(amount < wallet.btcBalance)
+    }
+
+    @Test
+    fun buyPresetFloorsUsdFractionToCents() {
+        val wallet = wallet(btc = "0", usd = "100.999")
+        assertEquals("50.49", TradeMath.preset(OrderSide.BUY, AmountPreset.HALF, wallet).toPlainString())
+        assertEquals("75.74", TradeMath.preset(OrderSide.BUY, AmountPreset.THREE_QUARTERS, wallet).toPlainString())
+        assertEquals("100.99", TradeMath.preset(OrderSide.BUY, AmountPreset.MAX, wallet).toPlainString())
+    }
+
+    @Test
+    fun displayRoundingDoesNotMutateStoredValue() {
+        val value = Decimal.parse("1.235")
+        assertEquals("1.24", TradeMath.displayUsd(value))
+        assertEquals("1.235", value.toPlainString())
+    }
+
+    private fun wallet(btc: String, usd: String = "10000") = Wallet(
+        usdBalance = Decimal.parse(usd),
+        btcBalance = Decimal.parse(btc),
+        remainingCostBasis = Decimal.ZERO,
+        realizedPnl = Decimal.ZERO,
+        revision = 0,
+        createdAt = Instant.fromEpochMilliseconds(1),
+        updatedAt = Instant.fromEpochMilliseconds(1),
+    )
+}

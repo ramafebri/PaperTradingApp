@@ -1,0 +1,5 @@
+CREATE TABLE equity_snapshot (
+    snapshot_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    recorded_at_epoch_ms INTEGER NOT NULL,
+    total_equity TEXT NOT NULL
+);

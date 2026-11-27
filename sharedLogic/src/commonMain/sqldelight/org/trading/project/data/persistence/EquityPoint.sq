@@ -1,0 +1,25 @@
+import org.trading.project.domain.model.Decimal;
+
+CREATE TABLE equity_point (
+    at_epoch_ms INTEGER NOT NULL PRIMARY KEY,
+    total_equity TEXT AS Decimal NOT NULL,
+    usd_total TEXT AS Decimal NOT NULL,
+    btc_total TEXT AS Decimal NOT NULL,
+    mark_price TEXT AS Decimal NOT NULL
+);
+
+upsertEquityPoint:
+INSERT OR REPLACE INTO equity_point (
+    at_epoch_ms, total_equity, usd_total, btc_total, mark_price
+) VALUES (?, ?, ?, ?, ?);
+
+selectEquityPointAt:
+SELECT * FROM equity_point WHERE at_epoch_ms = :atEpochMs;
+
+selectEquityPointsSince:
+SELECT * FROM equity_point
+WHERE at_epoch_ms >= :sinceEpochMs
+ORDER BY at_epoch_ms ASC;
+
+selectAllEquityPoints:
+SELECT * FROM equity_point ORDER BY at_epoch_ms ASC;
