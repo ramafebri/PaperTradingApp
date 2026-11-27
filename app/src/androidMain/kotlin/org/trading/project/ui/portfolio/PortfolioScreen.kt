@@ -49,7 +49,7 @@ fun PortfolioScreen(state: AppUiState, onTopUpClick: () -> Unit, onWithdrawClick
     ) {
         PortfolioHeader(onTopUpClick = onTopUpClick, onWithdrawClick = onWithdrawClick)
         Text(
-            portfolio?.totalValue?.let { "$${TradeMath.displayUsd(it)}" } ?: "$-",
+            portfolio?.totalValue?.let { TradeMath.displayUsdAmount(it) } ?: "—",
             style = MaterialTheme.typography.headlineLarge,
         )
         if (portfolio?.priceStale == true) StatusBanner("Valuation uses a stale or unavailable live price")
@@ -85,10 +85,10 @@ private fun PortfolioHeader(onTopUpClick: () -> Unit, onWithdrawClick: () -> Uni
 private fun PortfolioBalancesCard(state: AppUiState) {
     val wallet = state.wallet
     TradingCard {
-        MetricRow("USD balance", wallet?.usdBalance?.let(TradeMath::displayUsd) ?: "—")
+        MetricRow("USD balance", wallet?.usdBalance?.let(TradeMath::displayUsdAmount) ?: "—")
         MetricRow("BTC balance", wallet?.btcBalance?.let(TradeMath::displayBtc) ?: "—")
         if (wallet != null && (!wallet.reservedUsd.isZero() || !wallet.reservedBtc.isZero())) {
-            MetricRow("Reserved USD", TradeMath.displayUsd(wallet.reservedUsd))
+            MetricRow("Reserved USD", TradeMath.displayUsdAmount(wallet.reservedUsd))
             MetricRow("Reserved BTC", TradeMath.displayBtc(wallet.reservedBtc))
         }
     }
@@ -98,15 +98,15 @@ private fun PortfolioBalancesCard(state: AppUiState) {
 private fun PortfolioPnlCard(state: AppUiState) {
     val portfolio = state.portfolio
     TradingCard {
-        MetricRow("Average entry", portfolio?.averageEntry?.let { "$${TradeMath.displayUsd(it)}" } ?: "—")
+        MetricRow("Average entry", portfolio?.averageEntry?.let { TradeMath.displayUsdAmount(it) } ?: "—")
         MetricRow(
             "Realized PnL",
-            state.wallet?.realizedPnl?.let { "$${TradeMath.displayUsd(it)}" } ?: "—",
+            state.wallet?.realizedPnl?.let { TradeMath.displaySignedUsdAmount(it) } ?: "—",
             pnlColor(state.wallet?.realizedPnl?.isNegative()),
         )
         MetricRow(
             "Unrealized PnL",
-            portfolio?.unrealizedPnl?.let { "$${TradeMath.displayUsd(it)}" } ?: "Unavailable",
+            portfolio?.unrealizedPnl?.let { TradeMath.displaySignedUsdAmount(it) } ?: "Unavailable",
             pnlColor(portfolio?.unrealizedPnl?.isNegative()),
         )
     }
@@ -138,7 +138,7 @@ private fun YearToDateSection(stats: YearToDateStats) {
         ) {
             TradingCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Text("Total Transaction Value", style = MaterialTheme.typography.bodyMedium, color = SecondaryText)
-                Text("$${TradeMath.displayUsd(stats.totalVolumeUsd)}", style = MaterialTheme.typography.titleMedium)
+                Text(TradeMath.displayUsdAmount(stats.totalVolumeUsd), style = MaterialTheme.typography.titleMedium)
             }
             TradingCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Text("Total Order", style = MaterialTheme.typography.bodyMedium, color = SecondaryText)

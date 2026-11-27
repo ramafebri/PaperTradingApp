@@ -125,11 +125,11 @@ private fun HistoryContent(
             TradingCard {
                 MetricRow(
                     trade.side.name,
-                    "$${TradeMath.displayUsd(trade.usdAmount)}",
+                    TradeMath.displayUsdAmount(trade.usdAmount),
                     if (trade.side.name == "BUY") BuyGreen else SellRed,
                 )
                 MetricRow("Quantity", "${TradeMath.displayBtc(trade.btcQuantity)} BTC")
-                MetricRow("Price", "$${TradeMath.displayUsd(trade.executionPrice)}")
+                MetricRow("Price", TradeMath.displayUsdAmount(trade.executionPrice))
                 Text(formatTradeTimestamp(trade.recordedAt), color = MaterialTheme.colorScheme.secondary)
             }
         }

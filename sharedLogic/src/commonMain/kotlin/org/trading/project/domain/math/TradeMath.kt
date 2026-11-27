@@ -43,8 +43,30 @@ object TradeMath {
 
     fun floorToSatoshis(value: Decimal): Decimal = floorToScale(value, 100_000_000)
 
+    /** Plain numeric form used to seed editable input fields; UI display uses [displayUsdAmount]. */
     fun displayUsd(value: Decimal): String = value.roundedForDisplay(2).toPlainString()
+
     fun displayBtc(value: Decimal): String = value.roundedForDisplay(8).toPlainString()
+
+    fun displayPercentage(value: Decimal): String = value.roundedForDisplay(2).toPlainString()
+
+    fun displayUsdAmount(value: Decimal): String {
+        val rounded = value.roundedForDisplay(2)
+        if (rounded.isZero()) return "\$0.00"
+        val plain = rounded.toPlainString()
+        val negative = plain.startsWith("-")
+        val unsigned = plain.removePrefix("-")
+        val whole = unsigned.substringBefore('.')
+        val fraction = unsigned.substringAfter('.', "").padEnd(2, '0').take(2)
+        val grouped = whole.reversed().chunked(USD_GROUP_DIGITS).joinToString(",").reversed()
+        val body = "\$$grouped.$fraction"
+        return if (negative) "-$body" else body
+    }
+
+    fun displaySignedUsdAmount(value: Decimal): String {
+        val amount = displayUsdAmount(value)
+        return if (value.isPositive()) "+$amount" else amount
+    }
 
     private fun parsePositive(input: String, pattern: Regex): Decimal? {
         if (!pattern.matches(input)) return null
@@ -58,6 +80,7 @@ object TradeMath {
     }
 
     private operator fun Decimal.div(other: Decimal): Decimal = divide34(this, other)
+    private const val USD_GROUP_DIGITS = 3
     private val USD_AMOUNT_PATTERN = Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,2})?")
     private val BTC_AMOUNT_PATTERN = Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,8})?")
     private val USD_INPUT_PATTERN = Regex("[0-9]*(?:\\.[0-9]{0,2})?")

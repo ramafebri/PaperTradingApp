@@ -75,7 +75,7 @@ fun TotalEquityCard(state: AppUiState) {
 
 private fun totalEquityText(state: AppUiState): String {
     val currentTotal = state.portfolio?.totalValue ?: state.wallet?.totalUsd ?: return "—"
-    return "$${TradeMath.displayUsd(currentTotal)}"
+    return TradeMath.displayUsdAmount(currentTotal)
 }
 
 @Composable

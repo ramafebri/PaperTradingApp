@@ -76,7 +76,7 @@ private fun StackedHeader() {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = "Price\n(USDT)",
+            text = "Price\n(USD)",
             color = SecondaryText,
             fontSize = 12.sp,
             lineHeight = 16.sp,
@@ -95,13 +95,13 @@ private fun StackedHeader() {
 private fun SideBySideHeader() {
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "Bid",
+            text = "Bid(USD)",
             color = SecondaryText,
             fontSize = 12.sp,
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = "Ask",
+            text = "Ask(USD)",
             color = SecondaryText,
             fontSize = 12.sp,
             textAlign = TextAlign.End,
@@ -192,7 +192,7 @@ private fun OrderBookContent(
 
     Spacer(modifier = Modifier.height(4.dp))
     Text(
-        text = currentPrice?.let { TradeMath.displayUsd(it) } ?: "—",
+        text = currentPrice?.let { TradeMath.displayUsdAmount(it) } ?: "—",
         color = midPriceColor,
         fontSize = 20.sp,
         fontWeight = FontWeight.Bold,
@@ -201,7 +201,7 @@ private fun OrderBookContent(
     )
     currentPrice?.let {
         Text(
-            text = "≈ $${TradeMath.displayUsd(it)}",
+            text = "≈ ${TradeMath.displayUsdAmount(it)}",
             color = SecondaryText,
             fontSize = 12.sp,
             modifier = Modifier.fillMaxWidth(),

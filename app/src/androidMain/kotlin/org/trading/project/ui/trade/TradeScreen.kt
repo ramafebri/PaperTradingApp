@@ -119,7 +119,7 @@ fun TradeScreen(state: AppUiState, dispatch: (AppIntent) -> Unit) {
                 Row(modifier = Modifier.height(50.dp)) {
                     state.lastFill?.let {
                         StatusBanner(
-                            "${it.side.name} filled: ${TradeMath.displayBtc(it.btcQuantity)} BTC at $${TradeMath.displayUsd(it.executionPrice)}",
+                            "${it.side.name} filled: ${TradeMath.displayBtc(it.btcQuantity)} BTC at ${TradeMath.displayUsdAmount(it.executionPrice)}",
                             BuyGreen,
                         )
                     }
@@ -450,7 +450,7 @@ private fun PercentageButtons(
 private fun AvailableBalance(state: AppUiState) {
     val isBuy = state.selectedSide == OrderSide.BUY
     val balance = if (isBuy) {
-        state.wallet?.usdBalance?.let { "${TradeMath.displayUsd(it)} USD" } ?: "—"
+        state.wallet?.usdBalance?.let { TradeMath.displayUsdAmount(it) } ?: "—"
     } else {
         state.wallet?.btcBalance?.let { "${TradeMath.displayBtc(it)} BTC" } ?: "—"
     }
@@ -579,10 +579,9 @@ private fun EmptyState(state: AppUiState) {
         if (isBuy) wallet.usdBalance else wallet.btcBalance
     }
     val isZeroBalance = balance == null || balance.isZero()
-    val currency = if (isBuy) "USD" else "BTC"
     val displayBalance = balance?.let {
-        if (isBuy) TradeMath.displayUsd(it) else TradeMath.displayBtc(it)
-    } ?: "0.00"
+        if (isBuy) TradeMath.displayUsdAmount(it) else "${TradeMath.displayBtc(it)} BTC"
+    } ?: if (isBuy) "\$0.00" else "0.00000000 BTC"
 
     if (isZeroBalance) {
         Column(
@@ -592,7 +591,7 @@ private fun EmptyState(state: AppUiState) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = "Available Funds: $displayBalance $currency",
+                text = "Available Funds: $displayBalance",
                 color = Color.White,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,

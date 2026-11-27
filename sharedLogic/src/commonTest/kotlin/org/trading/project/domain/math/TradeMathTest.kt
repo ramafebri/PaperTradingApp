@@ -51,7 +51,25 @@ class TradeMathTest {
     fun displayRoundingDoesNotMutateStoredValue() {
         val value = Decimal.parse("1.235")
         assertEquals("1.24", TradeMath.displayUsd(value))
+        assertEquals("1.24", TradeMath.displayPercentage(value))
         assertEquals("1.235", value.toPlainString())
+    }
+
+    @Test
+    fun usdAmountFormatsWithCurrencyGroupingAndSign() {
+        assertEquals("\$0.00", TradeMath.displayUsdAmount(Decimal.ZERO))
+        assertEquals("\$1.24", TradeMath.displayUsdAmount(Decimal.parse("1.235")))
+        assertEquals("\$10,000.00", TradeMath.displayUsdAmount(Decimal.fromLong(10_000)))
+        assertEquals("\$1,234,567.89", TradeMath.displayUsdAmount(Decimal.parse("1234567.891")))
+        assertEquals("-\$5.00", TradeMath.displayUsdAmount(Decimal.parse("-5")))
+        assertEquals("\$1,000.00", TradeMath.displayUsdAmount(Decimal.parse("999.999")))
+    }
+
+    @Test
+    fun signedUsdAmountAddsPlusOnlyForPositivePnl() {
+        assertEquals("+\$5.00", TradeMath.displaySignedUsdAmount(Decimal.parse("5")))
+        assertEquals("-\$5.00", TradeMath.displaySignedUsdAmount(Decimal.parse("-5")))
+        assertEquals("\$0.00", TradeMath.displaySignedUsdAmount(Decimal.ZERO))
     }
 
     private fun wallet(btc: String, usd: String = "10000") = Wallet(

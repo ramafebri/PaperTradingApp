@@ -70,7 +70,7 @@ fun LimitOrderCard(
         Row(modifier = Modifier.fillMaxWidth()) {
             OrderField(
                 label = "Order price(USD)",
-                value = TradeMath.displayUsd(order.limitPrice),
+                value = TradeMath.displayUsdAmount(order.limitPrice),
                 modifier = Modifier.weight(1f),
             )
             OrderField(
@@ -80,7 +80,7 @@ fun LimitOrderCard(
             )
             OrderField(
                 label = "Order value(USD)",
-                value = TradeMath.displayUsd(order.usdValue),
+                value = TradeMath.displayUsdAmount(order.usdValue),
                 modifier = Modifier.weight(1f),
             )
         }

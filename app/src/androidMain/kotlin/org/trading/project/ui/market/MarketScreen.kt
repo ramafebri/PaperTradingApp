@@ -111,11 +111,11 @@ fun MarketScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onTrade: (Ord
     ) {
         Text("BTC/USD", style = MaterialTheme.typography.titleLarge)
         Text(
-            state.latestPrice?.price?.let(TradeMath::displayUsd)?.let { "$$it" } ?: "$-",
+            state.latestPrice?.price?.let(TradeMath::displayUsdAmount) ?: "—",
             style = MaterialTheme.typography.headlineLarge,
             color = if (state.tickerStale) MaterialTheme.colorScheme.onBackground else if (state.ticker?.changePercent?.isNegative() == true) SellRed else BuyGreen,
         )
-        val change = state.ticker?.let { "${if (it.changePercent.isNegative()) "" else "+"}${TradeMath.displayUsd(it.changePercent)}%" } ?: "%-"
+        val change = state.ticker?.let { "${if (it.changePercent.isNegative()) "" else "+"}${TradeMath.displayPercentage(it.changePercent)}%" } ?: "—"
         Text(change, color = if (state.tickerStale) SecondaryText else if (state.ticker?.changePercent?.isNegative() == true) SellRed else BuyGreen)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),

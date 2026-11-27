@@ -77,8 +77,8 @@ fun ModifyOrderBottomSheet(
             ModifyOrderHeader(onDismiss = { dispatch(AppIntent.DismissModifyOrder) })
             ModifyOrderSummary(order = order)
 
-            InfoRow(label = "Current price", value = state.latestPrice?.price?.let { "${TradeMath.displayUsd(it)} USD" } ?: "—")
-            InfoRow(label = "Price", value = "${TradeMath.displayUsd(order.limitPrice)} USD")
+            InfoRow(label = "Current price", value = state.latestPrice?.price?.let { TradeMath.displayUsdAmount(it) } ?: "—")
+            InfoRow(label = "Price", value = TradeMath.displayUsdAmount(order.limitPrice))
             InfoRow(label = "Order quantity", value = "${TradeMath.displayBtc(order.quantity)} BTC")
 
             ModifyInputField(
@@ -215,7 +215,7 @@ private fun presetLabel(preset: AmountPreset): String =
     }
 
 private fun availableBalance(state: AppUiState, order: LimitOrder): String = when (order.side) {
-    OrderSide.BUY -> state.wallet?.usdBalance?.let { "${TradeMath.displayUsd(it)} USD" } ?: "—"
+    OrderSide.BUY -> state.wallet?.usdBalance?.let { TradeMath.displayUsdAmount(it) } ?: "—"
     OrderSide.SELL -> state.wallet?.btcBalance?.let { "${TradeMath.displayBtc(it)} BTC" } ?: "—"
 }
 

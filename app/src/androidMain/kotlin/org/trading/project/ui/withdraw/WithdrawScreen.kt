@@ -33,7 +33,7 @@ fun WithdrawScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onClose: ()
             TextButton(onClick = onClose) { Text("Close") }
         }
         TradingCard {
-            MetricRow("Current USD balance", state.wallet?.usdBalance?.let(TradeMath::displayUsd) ?: "—")
+            MetricRow("Current USD balance", state.wallet?.usdBalance?.let(TradeMath::displayUsdAmount) ?: "—")
         }
         OutlinedTextField(
             value = state.withdrawAmountInput,
