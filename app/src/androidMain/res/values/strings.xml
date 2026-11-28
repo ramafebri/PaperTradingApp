@@ -4,4 +4,8 @@
     <string name="trade_stream_notification_title">Live BTC price</string>
     <string name="trade_stream_notification_text">Streaming live prices in the background</string>
     <string name="trade_stream_stop">Stop</string>
+    <string name="order_fills_channel_name">Order fills</string>
+    <string name="order_fill_buy_title">Buy limit order filled</string>
+    <string name="order_fill_sell_title">Sell limit order filled</string>
+    <string name="order_fill_text">%1$s BTC @ %2$s · %3$s</string>
 </resources>

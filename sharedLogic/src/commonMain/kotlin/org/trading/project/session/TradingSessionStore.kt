@@ -4,10 +4,14 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
@@ -36,6 +40,7 @@ import org.trading.project.domain.model.OrderSide
 import org.trading.project.domain.model.OrderType
 import org.trading.project.domain.model.PriceAvailability
 import org.trading.project.domain.model.PriceSnapshot
+import org.trading.project.domain.model.Trade
 import org.trading.project.domain.model.TradeTick
 import org.trading.project.domain.model.divide34
 import org.trading.project.domain.model.yearToDateStart
@@ -68,6 +73,15 @@ class TradingSessionStore(
 ) {
     private val mutableState = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = mutableState.asStateFlow()
+
+    private val mutableLimitOrderFills = MutableSharedFlow<Trade>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /** Committed limit-order fills, emitted after the ledger transaction succeeds. */
+    val limitOrderFills: SharedFlow<Trade> = mutableLimitOrderFills.asSharedFlow()
+
     private var chartJob: Job? = null
     private var tickerJob: Job? = null
     private var freshnessJob: Job? = null
@@ -350,19 +364,22 @@ class TradingSessionStore(
     }
 
     private fun acceptTradeTick(tick: TradeTick) {
-        val kline = lastKlineSnapshot ?: return
-        val refined = kline.copy(
-            price = tick.price,
-            receivedAt = tick.receivedAt,
-            freshnessMark = tick.freshnessMark,
-        )
-        mutableState.update {
-            it.copy(
-                latestPrice = refined,
-                priceAvailability = PriceAvailability.LIVE,
-                portfolio = portfolio(it.wallet, refined),
+        lastKlineSnapshot?.let { kline ->
+            val refined = kline.copy(
+                price = tick.price,
+                receivedAt = tick.receivedAt,
+                freshnessMark = tick.freshnessMark,
             )
+            mutableState.update {
+                it.copy(
+                    latestPrice = refined,
+                    priceAvailability = PriceAvailability.LIVE,
+                    portfolio = portfolio(it.wallet, refined),
+                )
+            }
         }
+        // Matching does not need a kline snapshot: a fresh live trade tick alone may
+        // settle a resting limit order, including while the app is backgrounded.
         scope.launch { matchLimitOrders(tick) }
     }
 
@@ -371,6 +388,7 @@ class TradingSessionStore(
         if (fills.isEmpty()) return
         val last = fills.last()
         mutableState.update { it.copy(lastFill = last, ledger = fills.reversed() + it.ledger) }
+        fills.forEach { mutableLimitOrderFills.emit(it) }
         fillDismissJob?.cancel()
         fillDismissJob = scope.launch {
             delay(FILL_BANNER_DURATION)

@@ -142,8 +142,9 @@ receive time, and commit time. The ledger is append-only, protected by database 
 ### 4. The moments that break most apps
 
 - **Background limit fills:** an Android foreground service keeps the aggregate-trade stream alive
-  so limit orders can fill while the user is elsewhere, with a persistent notification and a stop
-  action.
+  so limit orders can fill while the user is elsewhere. It shows a sticky notification with a stop
+  action, posts a notification for each fill the user cannot see, and starts streaming again the
+  next time the app is opened.
 - **Process death:** the wallet, ledger, candles, open orders, and equity history are restored; the
   wallet is never reinitialized over existing data.
 - **Offline:** cached candles, balances, and history remain accessible; a global banner explains the
