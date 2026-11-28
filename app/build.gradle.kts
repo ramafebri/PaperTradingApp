@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.googleServices)
     id("org.jetbrains.kotlinx.kover")
 }
 
@@ -142,4 +143,8 @@ dependencies {
     debugImplementation(libs.compose.uiTooling)
     debugImplementation(libs.chucker)
     releaseImplementation(libs.chucker.noop)
+    // Firebase stays out of commonMain. The multiplatform source-set DSL has no platform()
+    // shorthand, so the BoM and its versionless product go on the source set's configuration.
+    add("androidMainImplementation", platform(libs.firebase.bom))
+    add("androidMainImplementation", libs.firebase.analytics)
 }

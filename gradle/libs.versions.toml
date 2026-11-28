@@ -22,6 +22,8 @@ bignum = "0.4.0"
 vico = "3.3.1"
 chucker = "4.4.0"
 detekt = "1.23.8"
+firebaseBom = "35.2.0"
+googleServices = "4.6.0"
 kover = "0.9.11"
 
 [libraries]
@@ -86,6 +88,10 @@ androidx-test-core = { module = "androidx.test:core", version = "1.7.0" }
 chucker = { module = "com.github.chuckerteam.chucker:library", version.ref = "chucker" }
 chucker-noop = { module = "com.github.chuckerteam.chucker:library-no-op", version.ref = "chucker" }
 
+# Firebase (analytics): versions come from the BoM, except the BoM itself
+firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
+firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
+
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
 androidMultiplatformLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
@@ -95,4 +101,5 @@ kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref =
 kotlinxSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
+googleServices = { id = "com.google.gms.google-services", version.ref = "googleServices" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }

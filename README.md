@@ -282,6 +282,22 @@ equity_point    daily equity derived from ledger + cash flows + daily closes
 Migrations are versioned (`.sqm`) and verified in tests. All financial values are stored as
 canonical decimal strings via SQLDelight column adapters; timestamps are epoch milliseconds.
 
+### Telemetry
+
+Firebase Analytics is wired through the Google services Gradle plugin. The project config lives at
+`app/google-services.json` and its `package_name` must stay `org.trading.project`, the
+`applicationId`; the plugin fails the build when the file is missing or the package does not match.
+Dependency versions are pinned by the Firebase BoM in `gradle/libs.versions.toml`.
+
+The dependency is declared on `androidMain` only, so `sharedLogic` keeps no Firebase or Play
+Services types and the trading engine stays testable without them. Analytics records automatic app
+usage events (sessions, screens, app updates); orders, wallet balances, PnL, and ledger rows are
+never sent. Debug and release builds both collect — see
+[Safety and trust](#safety-and-trust).
+
+Adding a new Firebase product: add its module without a version next to `firebase-analytics` in
+`gradle/libs.versions.toml` and declare it on `androidMain` in `app/build.gradle.kts`.
+
 ---
 
 ## Engineering quality
@@ -322,6 +338,8 @@ This project is deliberately constrained:
 - **No real money.** Top-ups and withdrawals are local simulation entries.
 - **No hidden valuation.** Portfolio valuation is marked stale when it is not based on a live
   price, and trading is disabled in that state.
+- **No trading data leaves the app.** Firebase Analytics records automatic app usage events only;
+  orders, balances, PnL, and ledger rows stay in the local database.
 - **No silent corruption.** Failed writes do not claim success; wallet mutations and ledger rows
   commit atomically.
 
@@ -389,6 +407,7 @@ PaperTradingApp/
 │       ├── commonTest/        Deterministic business, math, and market-data tests
 │       └── androidHostTest/   Real-database integration suites
 ├── app/
+│   ├── google-services.json   Firebase client config (package org.trading.project)
 │   └── src/androidMain/       Compose screens, theme, Koin wiring, foreground service
 ├── screenshots/               App screenshots used in this README
 ├── openspec/                  Product and engineering specifications

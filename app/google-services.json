@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "187513221748",
+    "project_id": "papertradingapp-860a9",
+    "storage_bucket": "papertradingapp-860a9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:187513221748:android:9ee627c95778730807d721",
+        "android_client_info": {
+          "package_name": "org.trading.project"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCQzTjSDCvP728DWq9rntE4aoFwYCRBCDY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

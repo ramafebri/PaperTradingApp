@@ -7,7 +7,8 @@ Guidance for AI agents and contributors working in this repository. Read this be
 PaperTradingApp is a BTC/USD paper-trading simulator. It uses public Binance market data and a fully local, persistent trading engine. It must never place a real order or require Binance credentials.
 
 - `sharedLogic/`: Kotlin Multiplatform module (Android + iOS). Owns all domain rules, market-data handling, persistence, and application state.
-- `app/`: Android application. Compose UI, Navigation 3, Koin wiring, foreground service.
+- `app/`: Android application. Compose UI, Navigation 3, Koin wiring, foreground service, Firebase Analytics.
+- `app/google-services.json`: Firebase client config; its `package_name` must match `org.trading.project`. Committed on purpose — the Google services plugin fails the build without it.
 - `iosApp/`: SwiftUI app. Observes the exported `SharedLogic` framework and dispatches shared intents.
 - `openspec/`: product decisions, change proposals, designs, and specs.
 - `gradle/libs.versions.toml`: single source of truth for dependency and plugin versions.
@@ -110,6 +111,7 @@ Do not claim iOS UI behavior was verified without macOS/Xcode.
 | Android screens and navigation | `app/src/androidMain/.../ui/` |
 | Android dependency wiring | `app/src/androidMain/.../di/AppModule.kt` |
 | iOS presentation | `iosApp/iosApp/` |
+| Firebase products and analytics wiring | `gradle/libs.versions.toml` (BoM-pinned) plus `app/build.gradle.kts` `androidMain` only |
 | Dependency/plugin versions | `gradle/libs.versions.toml` |
 | Product decisions and specs | `openspec/` |
 
