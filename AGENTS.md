@@ -7,7 +7,8 @@ Guidance for AI agents and contributors working in this repository. Read this be
 PaperTradingApp is a BTC/USD paper-trading simulator. It uses public Binance market data and a fully local, persistent trading engine. It must never place a real order or require Binance credentials.
 
 - `sharedLogic/`: Kotlin Multiplatform module (Android + iOS). Owns all domain rules, market-data handling, persistence, and application state.
-- `app/`: Android application. Compose UI, Navigation 3, Koin wiring, foreground service.
+- `app/`: Android application. Compose UI, Navigation 3, Koin wiring, foreground service, Firebase Analytics and Crashlytics.
+- `app/google-services.json`: Firebase client config; its `package_name` must match `org.trading.project`. Committed on purpose — the Google services plugin fails the build without it.
 - `iosApp/`: SwiftUI app. Observes the exported `SharedLogic` framework and dispatches shared intents.
 - `openspec/`: product decisions, change proposals, designs, and specs.
 - `gradle/libs.versions.toml`: single source of truth for dependency and plugin versions.
@@ -24,6 +25,7 @@ These are correctness and safety requirements, not style preferences.
 6. **Business logic stays in `sharedLogic`.** Compose and SwiftUI must not calculate fills, choose execution prices, mutate balances, or duplicate accounting rules.
 7. **Treat external market data as untrusted.** Validate structure, numeric values, timestamps, and candle ordering at the data boundary.
 8. **No wallet reset.** The single wallet starts with 10,000 USD and 0 BTC and persists across launches.
+9. **Telemetry never carries financial values.** Balances, orders, quantities, prices, PnL, and ledger rows must not reach an Analytics event, a Crashlytics custom key, a log line, a breadcrumb, or a non-fatal report. Diagnostics describe failures, not the money involved.
 
 ## Repository map
 
@@ -110,6 +112,7 @@ Do not claim iOS UI behavior was verified without macOS/Xcode.
 | Android screens and navigation | `app/src/androidMain/.../ui/` |
 | Android dependency wiring | `app/src/androidMain/.../di/AppModule.kt` |
 | iOS presentation | `iosApp/iosApp/` |
+| Firebase products, analytics and crash reporting | `gradle/libs.versions.toml` (BoM-pinned, Crashlytics plugin versioned separately) plus `app/build.gradle.kts` `androidMain` only |
 | Dependency/plugin versions | `gradle/libs.versions.toml` |
 | Product decisions and specs | `openspec/` |
 
@@ -204,6 +207,9 @@ Portfolio valuation semantics: `AppUiState.portfolio` is derived once by `withDe
 - Do not bypass `TradingSessionStore` from the UI, even for simple actions.
 - Do not edit `local.properties`, build outputs, `.gradle`, `.kotlin`, or `.idea`; they are local/generated.
 - Do not add dependencies directly to a module; record the version in `gradle/libs.versions.toml` first.
+- Do not downgrade AGP below 9.4.1. Crashlytics 3.0.8 only registers
+  `uploadCrashlyticsMappingFileRelease` from that patch on, so obfuscated release stack traces would
+  never retrace.
 
 ## Workflow
 
