@@ -12,6 +12,7 @@ import org.trading.project.domain.model.PriceAvailability
 import org.trading.project.domain.model.PriceSnapshot
 import org.trading.project.domain.model.TickerStatistics
 import org.trading.project.domain.model.Trade
+import org.trading.project.domain.model.ValuationQuote
 import org.trading.project.domain.model.Wallet
 import org.trading.project.domain.math.YearToDateStats
 import org.trading.project.domain.math.TradeMath
@@ -24,8 +25,8 @@ data class AppUiState(
     val chartLoading: Boolean = false,
     val chartCached: Boolean = false,
     val chartError: String? = null,
-    val latestPrice: PriceSnapshot? = null,
-    val priceAvailability: PriceAvailability = PriceAvailability.UNAVAILABLE,
+    val livePrice: PriceSnapshot? = null,
+    val displayQuote: ValuationQuote? = null,
     val connected: Boolean = false,
     val foreground: Boolean = true,
     val hasInternetConnection: Boolean = true,
@@ -62,6 +63,14 @@ data class AppUiState(
     val modifySubmitting: Boolean = false,
     val modifyError: String? = null,
 ) {
+    /** Live only while [livePrice] is present; a retained [displayQuote] is stale, never live. */
+    val priceAvailability: PriceAvailability
+        get() = when {
+            livePrice != null -> PriceAvailability.LIVE
+            displayQuote != null -> PriceAvailability.STALE
+            else -> PriceAvailability.UNAVAILABLE
+        }
+
     val canSubmitOrder: Boolean
         get() {
             if (priceAvailability != PriceAvailability.LIVE || submitting || wallet == null) return false

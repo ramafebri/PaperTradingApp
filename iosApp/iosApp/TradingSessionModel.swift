@@ -28,7 +28,7 @@ final class TradingSessionModel: ObservableObject {
     private func render(_ state: AppUiState) {
         usdBalance = state.wallet?.usdBalance.toPlainString() ?? "—"
         btcBalance = state.wallet?.btcBalance.toPlainString() ?? "—"
-        livePrice = state.latestPrice?.price.toPlainString() ?? "Price unavailable"
+        livePrice = state.livePrice?.price.toPlainString() ?? "Price unavailable"
         status = state.connected ? "Shared live session connected" : "Live pricing unavailable"
     }
 

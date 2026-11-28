@@ -43,6 +43,7 @@ import org.trading.project.domain.math.TradeMath
 import org.trading.project.domain.math.priceAxisScale
 import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.EquitySeries
+import org.trading.project.domain.model.Valuation
 import org.trading.project.ui.shared.SnappedPriceRange
 import org.trading.project.ui.shared.StatusBanner
 import org.trading.project.ui.shared.TradingCard
@@ -62,12 +63,17 @@ private val LIVE_POINT_INTERVAL = 5.seconds
 private data class LiveEquityPoint(val atEpochMs: Long, val totalEquity: Decimal)
 
 @Composable
-fun TotalEquityCard(series: EquitySeries, currentTotal: Decimal?) {
-    val livePoint = rememberLiveEquityPoint(currentTotal)
+fun TotalEquityCard(series: EquitySeries, valuation: Valuation?) {
+    val currentTotal = valuation?.total
+    val livePoint = if (valuation is Valuation.Live) rememberLiveEquityPoint(currentTotal) else null
     val pointCount = series.points.size + if (livePoint != null) 1 else 0
     TradingCard(modifier = Modifier.fillMaxWidth()) {
         Text("Total Equity", color = SecondaryText)
-        Text(totalEquityText(currentTotal), style = MaterialTheme.typography.titleLarge, color = totalEquityColor(series, currentTotal))
+        Text(
+            valuationHeadline(valuation),
+            style = MaterialTheme.typography.titleLarge,
+            color = totalEquityColor(series, currentTotal, live = valuation is Valuation.Live),
+        )
         if (pointCount < 2) {
             StatusBanner("Equity history builds up as the app records daily points")
         } else {
@@ -76,14 +82,12 @@ fun TotalEquityCard(series: EquitySeries, currentTotal: Decimal?) {
     }
 }
 
-private fun totalEquityText(currentTotal: Decimal?): String =
-    currentTotal?.let(TradeMath::displayUsdAmount) ?: "—"
-
 @Composable
-private fun totalEquityColor(series: EquitySeries, currentTotal: Decimal?) = when (yearToDateChange(series, currentTotal)?.isNegative()) {
-    true -> SellRed
-    false -> BuyGreen
-    null -> MaterialTheme.colorScheme.onSurface
+private fun totalEquityColor(series: EquitySeries, currentTotal: Decimal?, live: Boolean) = when {
+    !live -> MaterialTheme.colorScheme.onSurface
+    yearToDateChange(series, currentTotal)?.isNegative() == true -> SellRed
+    yearToDateChange(series, currentTotal)?.isNegative() == false -> BuyGreen
+    else -> MaterialTheme.colorScheme.onSurface
 }
 
 private fun yearToDateChange(series: EquitySeries, currentTotal: Decimal?): Decimal? {

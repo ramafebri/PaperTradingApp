@@ -98,7 +98,7 @@ fun TradeScreen(state: AppUiState, dispatch: (AppIntent) -> Unit) {
             }
             OrderBookPanel(
                 orderBookState = state.orderBookState,
-                currentPrice = state.latestPrice?.price,
+                currentPrice = state.livePrice?.price,
                 depth = TRADE_ORDER_BOOK_DEPTH,
                 midPriceColor = if (state.selectedSide == OrderSide.BUY) SellRed else BuyGreen,
                 modifier = Modifier
@@ -120,7 +120,7 @@ fun TradeScreen(state: AppUiState, dispatch: (AppIntent) -> Unit) {
         state.openOrders.find { it.localOrderId == orderId }?.let { order ->
             ModifyOrderBottomSheet(
                 order = order,
-                currentPrice = state.latestPrice?.price,
+                currentPrice = state.livePrice?.price,
                 priceInput = state.modifyPriceInput,
                 quantityInput = state.modifyQuantityInput,
                 totalInput = state.modifyTotalInput,

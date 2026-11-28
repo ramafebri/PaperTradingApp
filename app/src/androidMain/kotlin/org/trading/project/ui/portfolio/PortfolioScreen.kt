@@ -43,6 +43,7 @@ import org.trading.project.ui.theme.SellRed
 @Composable
 fun PortfolioScreen(state: AppUiState, onTopUpClick: () -> Unit, onWithdrawClick: () -> Unit) {
     val portfolio = state.portfolio
+    val valuation = portfolio?.valuation
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -52,13 +53,13 @@ fun PortfolioScreen(state: AppUiState, onTopUpClick: () -> Unit, onWithdrawClick
     ) {
         PortfolioHeader(onTopUpClick = onTopUpClick, onWithdrawClick = onWithdrawClick)
         Text(
-            portfolio?.totalValue?.let { TradeMath.displayUsdAmount(it) } ?: "—",
+            valuationHeadline(valuation),
             style = MaterialTheme.typography.headlineLarge,
         )
-        if (portfolio?.priceStale == true) StatusBanner("Valuation uses a stale or unavailable live price")
+        valuationCaption(valuation)?.let { StatusBanner(it) }
         TotalEquityCard(
             series = state.equitySeries,
-            currentTotal = portfolio?.totalValue ?: state.wallet?.totalUsd,
+            valuation = valuation,
         )
         PortfolioBalancesCard(wallet = state.wallet)
         PortfolioPnlCard(portfolio = portfolio, realizedPnl = state.wallet?.realizedPnl)
@@ -110,8 +111,8 @@ private fun PortfolioPnlCard(portfolio: Portfolio?, realizedPnl: Decimal?) {
         )
         MetricRow(
             "Unrealized PnL",
-            portfolio?.unrealizedPnl?.let { TradeMath.displaySignedUsdAmount(it) } ?: "Unavailable",
-            pnlColor(portfolio?.unrealizedPnl?.isNegative()),
+            valuationUnrealized(portfolio?.valuation),
+            pnlColor(portfolio?.valuation?.unrealizedPnl?.isNegative()),
         )
     }
 }

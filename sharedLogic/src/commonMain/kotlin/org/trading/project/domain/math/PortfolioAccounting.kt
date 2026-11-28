@@ -1,7 +1,8 @@
 package org.trading.project.domain.math
 
 import org.trading.project.domain.model.Decimal
-import org.trading.project.domain.model.Portfolio
+import org.trading.project.domain.model.Valuation
+import org.trading.project.domain.model.ValuationQuote
 import org.trading.project.domain.model.Wallet
 import org.trading.project.domain.model.divide34
 
@@ -21,12 +22,15 @@ object PortfolioAccounting {
         Decimal.ZERO
     }
 
-    fun value(wallet: Wallet, price: Decimal?, stale: Boolean = false): Portfolio = Portfolio(
-        wallet = wallet,
-        totalValue = price?.let { wallet.totalUsd + wallet.totalBtc * it },
-        averageEntry = averageEntry(wallet),
-        unrealizedPnl = price?.let { wallet.totalBtc * it - wallet.totalCostBasis },
-        priceAvailable = price != null,
-        priceStale = stale,
-    )
+    fun valuation(wallet: Wallet, quote: ValuationQuote?, live: Boolean): Valuation {
+        if (wallet.totalBtc.isZero()) return Valuation.CashOnly(wallet.totalUsd)
+        if (quote == null) return Valuation.Unavailable
+        val total = wallet.totalUsd + wallet.totalBtc * quote.price
+        val unrealized = wallet.totalBtc * quote.price - wallet.totalCostBasis
+        return if (live) {
+            Valuation.Live(total, unrealized)
+        } else {
+            Valuation.Stale(total, unrealized, quote.asOf)
+        }
+    }
 }

@@ -69,8 +69,8 @@ internal class SessionTestHarness(
 
     private val eligibility = ExecutionEligibility(
         foreground = { session.state.value.foreground },
-        connectedSession = { session.state.value.latestPrice?.sessionId },
-        latestSnapshot = { session.state.value.latestPrice },
+        connectedSession = { session.state.value.livePrice?.sessionId },
+        latestSnapshot = { session.state.value.livePrice },
     )
 
     val limitOrderManager = LimitOrderManager(limitOrderStore, walletStore, eligibility, clock)

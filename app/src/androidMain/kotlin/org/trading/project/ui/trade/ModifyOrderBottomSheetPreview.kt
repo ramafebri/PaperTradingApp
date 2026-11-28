@@ -18,7 +18,7 @@ private fun ModifyOrderBottomSheetPreview() {
     PreviewBottomSheet {
         ModifyOrderSheetContent(
             order = previewLimitOrder(side = OrderSide.BUY),
-            currentPrice = state.latestPrice?.price,
+            currentPrice = state.livePrice?.price,
             priceInput = state.modifyPriceInput,
             quantityInput = state.modifyQuantityInput,
             totalInput = state.modifyTotalInput,

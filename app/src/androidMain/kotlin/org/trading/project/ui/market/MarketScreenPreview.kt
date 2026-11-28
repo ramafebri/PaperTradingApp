@@ -21,7 +21,7 @@ private fun MarketScreenLoadingPreview() {
         MarketScreen(
             state = previewState().copy(
                 candles = emptyList(),
-                latestPrice = null,
+                livePrice = null,
                 ticker = null,
                 tickerStale = true,
                 chartLoading = true,
