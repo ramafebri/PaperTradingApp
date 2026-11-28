@@ -46,6 +46,7 @@ import org.trading.project.session.AppUiState
 import org.trading.project.ui.shared.MetricRow
 import org.trading.project.ui.shared.StatusBanner
 import org.trading.project.ui.shared.TradingCard
+import org.trading.project.ui.shared.formatClockTime
 import org.trading.project.ui.theme.BuyGreen
 import org.trading.project.ui.theme.SellRed
 
@@ -209,7 +210,6 @@ private fun filterChipColor(option: LedgerFilter): Color = when (option) {
 }
 
 private fun formatTradeTimestamp(instant: Instant): String {
-    val dateTime = instant.toLocalDateTime(TimeZone.currentSystemDefault())
-    fun Int.twoDigits() = toString().padStart(2, '0')
-    return "${dateTime.date} ${dateTime.hour.twoDigits()}:${dateTime.minute.twoDigits()}:${dateTime.second.twoDigits()}"
+    val date = instant.toLocalDateTime(TimeZone.currentSystemDefault()).date
+    return "$date ${formatClockTime(instant)}"
 }

@@ -164,8 +164,9 @@ and gives the product a clean path to new features.
 
 ### Product walkthrough
 
-1. **Open the app → Market.** A live BTC/USD price, 24-hour change, six chart intervals
-   (`1m`, `15m`, `1h`, `1d`, `1w`, `1M`), a candlestick chart, and live order-book depth.
+1. **Open the app → Market.** A live BTC/USD price, the 24-hour change, 24-hour high/low and
+   BTC/USD volume, six chart intervals (`1m`, `15m`, `1h`, `1d`, `1w`, `1M`), a candlestick chart,
+   and live order-book depth.
 2. **Tap Buy or Sell → Trade.** Choose a market or limit order, enter a USD or BTC amount, or use
    25% / 50% / 75% / Max presets. Limit orders derive quantity, price, and total from each other.
 3. **Review and execute.** Market orders fill at the captured live tick with zero fees and zero

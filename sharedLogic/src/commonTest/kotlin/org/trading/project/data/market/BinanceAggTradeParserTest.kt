@@ -6,6 +6,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlinx.serialization.json.Json
+import org.trading.project.domain.model.Decimal
+import org.trading.project.domain.model.OrderSide
 import org.trading.project.domain.model.SystemMonotonicClock
 
 class BinanceAggTradeParserTest {
@@ -24,7 +26,49 @@ class BinanceAggTradeParserTest {
         assertEquals(session, tick.sessionId)
         assertEquals(100, tick.tradeId)
         assertEquals("57945.86", tick.price.toPlainString())
+        assertEquals("0.001", tick.quantity.toPlainString())
+        assertEquals(false, tick.isBuyerMaker)
+        assertEquals(0, Decimal.parse("57.94586").compareTo(tick.quoteAmount), "Quote amount")
+        assertEquals(OrderSide.BUY, tick.takerSide)
         assertEquals(EVENT_TIME_MS, tick.eventAt.toEpochMilliseconds())
+    }
+
+    @Test
+    fun mapsBuyerMakerToSellingTaker() {
+        val parser = BinanceAggTradeParser(json, SystemMonotonicClock)
+        parser.startSession()
+
+        val tick = parser.parse(
+            aggTradeEvent(tradeId = 100, price = "57945.86", makerFlag = "true"),
+            receivedAt,
+        )
+
+        assertNotNull(tick)
+        assertEquals(true, tick.isBuyerMaker)
+        assertEquals(OrderSide.SELL, tick.takerSide)
+    }
+
+    @Test
+    fun rejectsNonPositiveQuantity() {
+        val parser = BinanceAggTradeParser(json, SystemMonotonicClock)
+        parser.startSession()
+
+        assertNull(parser.parse(aggTradeEvent(tradeId = 100, price = "57945.86", quantity = "0"), receivedAt))
+        assertNull(parser.parse(aggTradeEvent(tradeId = 101, price = "57945.86", quantity = "-0.5"), receivedAt))
+    }
+
+    @Test
+    fun rejectsMissingOrNonBooleanMakerFlag() {
+        val parser = BinanceAggTradeParser(json, SystemMonotonicClock)
+        parser.startSession()
+
+        assertNull(
+            parser.parse(
+                """{"e":"aggTrade","E":$EVENT_TIME_MS,"s":"BTCUSDT","a":100,"p":"57945.86","q":"0.001"}""",
+                receivedAt,
+            ),
+        )
+        assertNull(parser.parse(aggTradeEvent(tradeId = 101, price = "57945.86", makerFlag = """"X""""), receivedAt))
     }
 
     @Test
@@ -96,6 +140,8 @@ class BinanceAggTradeParserTest {
         symbol: String = "BTCUSDT",
         eventType: String = "aggTrade",
         eventAt: Long = EVENT_TIME_MS,
+        quantity: String = "0.001",
+        makerFlag: String = "false",
     ): String = """
         {
           "e": "$eventType",
@@ -103,11 +149,11 @@ class BinanceAggTradeParserTest {
           "s": "$symbol",
           "a": $tradeId,
           "p": "$price",
-          "q": "0.001",
+          "q": "$quantity",
           "f": 100,
           "l": 105,
           "T": $eventAt,
-          "m": true
+          "m": $makerFlag
         }
     """.trimIndent()
 

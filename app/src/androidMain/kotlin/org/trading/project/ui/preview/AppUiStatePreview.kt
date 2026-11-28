@@ -34,6 +34,7 @@ import org.trading.project.domain.model.Portfolio
 import org.trading.project.domain.model.PriceSnapshot
 import org.trading.project.domain.model.TickerStatistics
 import org.trading.project.domain.model.Trade
+import org.trading.project.domain.model.TradeTick
 import org.trading.project.domain.model.Valuation
 import org.trading.project.domain.model.ValuationQuote
 import org.trading.project.domain.model.Wallet
@@ -62,7 +63,7 @@ internal fun previewCandles(count: Int = 40, startPrice: Int = 94_000): List<Can
             high = previewUsd(maxOf(open, close) + 120 + index % 40),
             low = previewUsd(minOf(open, close) - 130 - index % 35),
             close = previewUsd(close),
-            volume = previewUsd(12 + index % 7),
+            volume = if (index % 11 == 5) Decimal.ZERO else Decimal.fromLong(4L + (index * 17) % 60),
         )
     }
 
@@ -88,7 +89,14 @@ internal fun previewPriceSnapshot(price: Int = 95_200): PriceSnapshot {
 }
 
 internal fun previewTicker(changePercent: String = "2.41"): TickerStatistics =
-    TickerStatistics(changePercent = Decimal.parse(changePercent), updatedAt = PREVIEW_INSTANT)
+    TickerStatistics(
+        changePercent = Decimal.parse(changePercent),
+        high = Decimal.parse("96140.50"),
+        low = Decimal.parse("94320.80"),
+        baseVolume = Decimal.parse("12841.48"),
+        quoteVolume = Decimal.parse("1332000000"),
+        updatedAt = PREVIEW_INSTANT,
+    )
 
 internal fun previewWallet(
     usdBalance: Int = 10_000,
@@ -217,6 +225,22 @@ internal fun previewTrades(): List<Trade> = listOf(
     ),
 )
 
+/** Newest-first prints for the tape preview and the default preview state. */
+internal fun previewTradeTicks(count: Int = 20): List<TradeTick> = (0 until count).map { index ->
+    val price = 95_200 - (index * 7) % 40
+    val quantity = Decimal.parse("0.00${(index % 9) + 1}${(index * 7) % 10}")
+    TradeTick(
+        price = previewUsd(price),
+        quantity = quantity,
+        eventAt = Instant.fromEpochMilliseconds(PREVIEW_EPOCH_MILLIS - index * 1_300L),
+        receivedAt = Instant.fromEpochMilliseconds(PREVIEW_EPOCH_MILLIS - index * 1_300L),
+        freshnessMark = TimeSource.Monotonic.markNow(),
+        sessionId = 1,
+        tradeId = (count - index).toLong(),
+        isBuyerMaker = index % 3 == 1,
+    )
+}
+
 internal fun previewYtdStats(): YearToDateStats = YearToDateStats(
     totalOrders = 24,
     totalVolumeUsd = Decimal.parse("58240.00"),
@@ -254,6 +278,8 @@ internal fun previewState(): AppUiState = AppUiState(
     equitySeries = previewEquitySeries(),
     ytdStats = previewYtdStats(),
     orderBookState = OrderBookState.Ready(previewOrderBook()),
+    recentTrades = previewTradeTicks(),
+    tradesConnected = true,
 )
 
 /** Hosts a screen preview on the app's dark theme and background. */

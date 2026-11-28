@@ -72,6 +72,47 @@ class TradeMathTest {
         assertEquals("\$0.00", TradeMath.displaySignedUsdAmount(Decimal.ZERO))
     }
 
+    @Test
+    fun btcAmountKeepsEightDecimalsAndTrimsTrailingZeros() {
+        assertEquals("3.515511", TradeMath.displayBtcAmount(Decimal.parse("3.515511")))
+        assertEquals("0.08889", TradeMath.displayBtcAmount(Decimal.parse("0.08889000")))
+        assertEquals("0.00000001", TradeMath.displayBtcAmount(Decimal.parse("0.00000001")))
+        assertEquals("1234.5", TradeMath.displayBtcAmount(Decimal.parse("1234.5")))
+        assertEquals("0", TradeMath.displayBtcAmount(Decimal.ZERO))
+    }
+
+    @Test
+    fun btcAmountRoundsForDisplayWithoutMutatingStoredValue() {
+        val value = Decimal.parse("0.123456789")
+        assertEquals("0.12345679", TradeMath.displayBtcAmount(value))
+        assertEquals("0.123456789", value.toPlainString())
+    }
+
+    @Test
+    fun compactUsdSwitchesUnitAtEachThousandBoundary() {
+        assertEquals("\$999.00", TradeMath.displayCompactUsd(Decimal.parse("999")))
+        assertEquals("1.00K", TradeMath.displayCompactUsd(Decimal.parse("1000")))
+        assertEquals("21.84K", TradeMath.displayCompactUsd(Decimal.parse("21841.48")))
+        assertEquals("566.67M", TradeMath.displayCompactUsd(Decimal.parse("566674412.08123")))
+        assertEquals("1.33B", TradeMath.displayCompactUsd(Decimal.parse("1332000000")))
+        assertEquals("\$0.00", TradeMath.displayCompactUsd(Decimal.ZERO))
+    }
+
+    @Test
+    fun compactUsdRoundingPromotesToTheNextUnit() {
+        assertEquals("1.00B", TradeMath.displayCompactUsd(Decimal.parse("999999000")))
+        assertEquals("1.33B", TradeMath.displayCompactUsd(Decimal.parse("1329999999")))
+        assertEquals("-1.33B", TradeMath.displayCompactUsd(Decimal.parse("-1332000000")))
+    }
+
+    @Test
+    fun groupedAmountOmitsTheCurrencyMarkAndKeepsGrouping() {
+        assertEquals("21,841.48", TradeMath.displayGroupedAmount(Decimal.parse("21841.48")))
+        assertEquals("0.50", TradeMath.displayGroupedAmount(Decimal.parse("0.5")))
+        assertEquals("1,000,000.00", TradeMath.displayGroupedAmount(Decimal.parse("999999.999")))
+        assertEquals("-5.00", TradeMath.displayGroupedAmount(Decimal.parse("-5")))
+    }
+
     private fun wallet(btc: String, usd: String = "10000") = Wallet(
         usdBalance = Decimal.parse(usd),
         btcBalance = Decimal.parse(btc),

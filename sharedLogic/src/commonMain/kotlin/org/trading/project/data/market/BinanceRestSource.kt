@@ -8,6 +8,8 @@ import kotlin.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.trading.project.domain.model.Candle
 import org.trading.project.domain.model.Decimal
@@ -40,8 +42,18 @@ class BinanceRestSource(
             parameter("symbol", TRADING_SYMBOL)
         }.body<JsonObject>()
         require(payload["symbol"]?.jsonPrimitive?.content == TRADING_SYMBOL)
-        val percent = payload["priceChangePercent"]?.jsonPrimitive?.content ?: error("Missing price change")
-        return TickerStatistics(Decimal.parse(percent), clock.now())
+        fun decimal(name: String): Decimal {
+            val raw = (payload[name] as? JsonPrimitive)?.contentOrNull ?: error("Missing $name")
+            return Decimal.parse(raw)
+        }
+        return TickerStatistics(
+            changePercent = decimal("priceChangePercent"),
+            high = decimal("highPrice"),
+            low = decimal("lowPrice"),
+            baseVolume = decimal("volume"),
+            quoteVolume = decimal("quoteVolume"),
+            updatedAt = clock.now(),
+        )
     }
 
     suspend fun orderBookSnapshot(limit: Int = 20): OrderBook {

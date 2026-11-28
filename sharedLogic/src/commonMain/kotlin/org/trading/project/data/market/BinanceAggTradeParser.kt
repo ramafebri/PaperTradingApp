@@ -3,6 +3,7 @@ package org.trading.project.data.market
 import kotlin.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -31,11 +32,13 @@ class BinanceAggTradeParser(
         lastTradeId = event.tradeId
         return TradeTick(
             price = event.price,
+            quantity = event.quantity,
             eventAt = Instant.fromEpochMilliseconds(event.eventAt),
             receivedAt = receivedAt,
             freshnessMark = clock.markNow(),
             sessionId = sessionId,
             tradeId = event.tradeId,
+            isBuyerMaker = event.isBuyerMaker,
         )
     }
 
@@ -44,14 +47,24 @@ class BinanceAggTradeParser(
         require(root["s"]?.jsonPrimitive?.content == TRADING_SYMBOL) { "Invalid symbol" }
         val price = Decimal.parse(root.getValue("p").jsonPrimitive.content)
         require(price.isPositive()) { "Price must be positive" }
+        val quantity = Decimal.parse(root.getValue("q").jsonPrimitive.content)
+        require(quantity.isPositive()) { "Quantity must be positive" }
         return AggTradeEvent(
             eventAt = root.getValue("E").jsonPrimitive.long,
             tradeId = root.getValue("a").jsonPrimitive.long,
             price = price,
+            quantity = quantity,
+            isBuyerMaker = root.getValue("m").jsonPrimitive.boolean,
         )
     }
 
-    private data class AggTradeEvent(val eventAt: Long, val tradeId: Long, val price: Decimal)
+    private data class AggTradeEvent(
+        val eventAt: Long,
+        val tradeId: Long,
+        val price: Decimal,
+        val quantity: Decimal,
+        val isBuyerMaker: Boolean,
+    )
 
     companion object {
         private const val EVENT_TYPE = "aggTrade"

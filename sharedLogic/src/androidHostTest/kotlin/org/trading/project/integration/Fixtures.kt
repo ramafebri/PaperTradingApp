@@ -66,13 +66,17 @@ internal fun tradeTick(
     sessionId: Long = 1L,
     tradeId: Long = 1L,
     mark: TimeMark = TimeSource.Monotonic.markNow(),
+    quantity: String = "0.00100000",
+    isBuyerMaker: Boolean = false,
 ): TradeTick = TradeTick(
     price = Decimal.parse(price),
+    quantity = Decimal.parse(quantity),
     eventAt = TEST_NOW,
     receivedAt = TEST_NOW,
     freshnessMark = mark,
     sessionId = sessionId,
     tradeId = tradeId,
+    isBuyerMaker = isBuyerMaker,
 )
 
 internal fun assertWallet(
