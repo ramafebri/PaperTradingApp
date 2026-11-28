@@ -69,6 +69,16 @@ Quality checks are **report-only** today; they do not fail the build.
 
 Reports land in `<module>/build/reports/` (`detekt`, `lint-results-debug.*`, `kover`).
 
+Compose compiler stability diagnostics are opt-in:
+
+```bash
+./gradlew :app:compileDebugKotlinAndroid -PcomposeReports=true
+```
+
+Reports land in `app/build/reports/compose/` and metrics in `app/build/metrics/compose/`; both are build output and are never committed.
+
+On the current toolchain (Kotlin 2.4.21, AGP 9.4.0, Compose Multiplatform 1.12.2) the options reach the compiler but no report files are written; each destination only gets an empty file named after the module. The stability configuration is still applied: verify it with `--rerun-tasks` and check that compiled composables use `Composer.changed` (stable) rather than `Composer.changedInstance` (unstable). Editing `compose-stability.conf` does not reliably invalidate the compile, so always verify with `--rerun-tasks`.
+
 The live Binance contract test is skipped by default. Run it only when you intentionally want to verify public endpoints:
 
 ```bash
@@ -141,6 +151,15 @@ UI event -> AppIntent -> TradingSessionStore.dispatch -> AppUiState (StateFlow) 
 - Keep every Kotlin file at or below **500 lines**, production and test. Split by responsibility along package boundaries.
 - Write KDoc only where behavior is non-obvious (accounting invariants, migration normalization, concurrency). Do not add narration comments.
 - Use existing helpers before adding new ones (`divide34`, `roundedForDisplay`, `TradeMath`, `PortfolioAccounting`, `TradeStatistics`).
+
+## Compose stability
+
+Only `app` is compiled with the Compose compiler. `sharedLogic` must stay free of Compose dependencies, so its model types reach the UI unknown to the compiler; the types it should trust are listed in `app/compose-stability.conf`, applied by `composeCompiler {}` in `app/build.gradle.kts`.
+
+- Every entry is a promise that the type is immutable: no `var` properties and no in-place mutation of exposed collections. Check that before adding one.
+- Do not list `AppUiState`: stable types are compared with `equals()`, so it would deep-compare candles, ledger, and equity on every price tick for no skip benefit. Do not list models carrying `kotlin.time.TimeMark`.
+- Lists remain unstable. Strong skipping is on by default, so identity comparison still skips unchanged subtrees; model immutability is what carries the win.
+- Screens receive `AppUiState`; leaf composables take only the fields they read, so their stable parameter types can skip recomposition.
 
 ## Persistence and migrations
 

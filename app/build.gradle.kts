@@ -55,6 +55,18 @@ kotlin {
     }
 }
 
+val composeReportsEnabled = providers.gradleProperty("composeReports").orNull?.toBoolean() == true
+
+composeCompiler {
+    // Reports are opt-in, e.g. `.\gradlew.bat :app:compileDebugKotlinAndroid -PcomposeReports=true`.
+    if (composeReportsEnabled) {
+        reportsDestination.set(layout.buildDirectory.dir("reports/compose"))
+        metricsDestination.set(layout.buildDirectory.dir("metrics/compose"))
+    }
+    // Classes the compiler cannot judge across the module boundary; see the file's header.
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+}
+
 android {
     namespace = "org.trading.project"
     compileSdk = libs.versions.android.compileSdk.get().toInt()

@@ -10,14 +10,21 @@ import org.trading.project.ui.preview.previewState
 @Preview(name = "Modify order sheet", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 private fun ModifyOrderBottomSheetPreview() {
+    val state = previewState().copy(
+        modifyPriceInput = "94000.00",
+        modifyQuantityInput = "0.01000000",
+        modifyTotalInput = "940.00",
+    )
     PreviewBottomSheet {
         ModifyOrderSheetContent(
-            state = previewState().copy(
-                modifyPriceInput = "94000.00",
-                modifyQuantityInput = "0.01000000",
-                modifyTotalInput = "940.00",
-            ),
             order = previewLimitOrder(side = OrderSide.BUY),
+            currentPrice = state.latestPrice?.price,
+            priceInput = state.modifyPriceInput,
+            quantityInput = state.modifyQuantityInput,
+            totalInput = state.modifyTotalInput,
+            submitting = state.modifySubmitting,
+            error = state.modifyError,
+            wallet = state.wallet,
             dispatch = {},
         )
     }

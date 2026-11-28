@@ -29,6 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.trading.project.domain.math.TradeMath
 import org.trading.project.domain.math.YearToDateStats
+import org.trading.project.domain.model.Decimal
+import org.trading.project.domain.model.Portfolio
+import org.trading.project.domain.model.Wallet
 import org.trading.project.session.AppUiState
 import org.trading.project.ui.shared.MetricRow
 import org.trading.project.ui.shared.StatusBanner
@@ -53,9 +56,12 @@ fun PortfolioScreen(state: AppUiState, onTopUpClick: () -> Unit, onWithdrawClick
             style = MaterialTheme.typography.headlineLarge,
         )
         if (portfolio?.priceStale == true) StatusBanner("Valuation uses a stale or unavailable live price")
-        TotalEquityCard(state)
-        PortfolioBalancesCard(state)
-        PortfolioPnlCard(state)
+        TotalEquityCard(
+            series = state.equitySeries,
+            currentTotal = portfolio?.totalValue ?: state.wallet?.totalUsd,
+        )
+        PortfolioBalancesCard(wallet = state.wallet)
+        PortfolioPnlCard(portfolio = portfolio, realizedPnl = state.wallet?.realizedPnl)
         state.ytdStats?.let { stats ->
             YearToDateSection(stats)
         }
@@ -82,8 +88,7 @@ private fun PortfolioHeader(onTopUpClick: () -> Unit, onWithdrawClick: () -> Uni
 }
 
 @Composable
-private fun PortfolioBalancesCard(state: AppUiState) {
-    val wallet = state.wallet
+private fun PortfolioBalancesCard(wallet: Wallet?) {
     TradingCard {
         MetricRow("USD balance", wallet?.usdBalance?.let(TradeMath::displayUsdAmount) ?: "—")
         MetricRow("BTC balance", wallet?.btcBalance?.let(TradeMath::displayBtc) ?: "—")
@@ -95,14 +100,13 @@ private fun PortfolioBalancesCard(state: AppUiState) {
 }
 
 @Composable
-private fun PortfolioPnlCard(state: AppUiState) {
-    val portfolio = state.portfolio
+private fun PortfolioPnlCard(portfolio: Portfolio?, realizedPnl: Decimal?) {
     TradingCard {
         MetricRow("Average entry", portfolio?.averageEntry?.let { TradeMath.displayUsdAmount(it) } ?: "—")
         MetricRow(
             "Realized PnL",
-            state.wallet?.realizedPnl?.let { TradeMath.displaySignedUsdAmount(it) } ?: "—",
-            pnlColor(state.wallet?.realizedPnl?.isNegative()),
+            realizedPnl?.let { TradeMath.displaySignedUsdAmount(it) } ?: "—",
+            pnlColor(realizedPnl?.isNegative()),
         )
         MetricRow(
             "Unrealized PnL",
