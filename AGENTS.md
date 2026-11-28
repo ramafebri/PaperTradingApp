@@ -189,6 +189,10 @@ Important wallet semantics: `usdBalance` and `btcBalance` are **available** amou
 
 ## Common pitfalls
 
+- Do not rely on Vico's default y-axis step. It derives from the price magnitude
+  (`10^(floor(log10(maxY))-1)`), not from the visible range, so a 1m or 15m window at BTC prices
+  collapses to a single label. Fit the axis with `priceAxisScale`, publish it in the model's
+  `ExtraStore`, and pass `VerticalAxis.ItemPlacer.step` plus `SnappedPriceRange`.
 - Do not make trading depend on the 24-hour ticker. It is display-only and refreshes independently.
 - Do not treat a reconnected WebSocket session as fresh automatically; a new live snapshot with a current session ID is required.
 - Do not round stored values. Round only for display with `roundedForDisplay`/`TradeMath.displayUsd`.

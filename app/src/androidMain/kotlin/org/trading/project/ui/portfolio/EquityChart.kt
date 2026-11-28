@@ -24,7 +24,6 @@ import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineCom
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisLineComponent
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisTickComponent
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
-import com.patrykandpatrick.vico.compose.cartesian.data.CartesianLayerRangeProvider
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
@@ -32,21 +31,25 @@ import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLa
 import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
 import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
 import com.patrykandpatrick.vico.compose.common.Fill
-import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import org.trading.project.domain.math.PriceAxisScale
 import org.trading.project.domain.math.TradeMath
+import org.trading.project.domain.math.priceAxisScale
 import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.EquitySeries
+import org.trading.project.ui.shared.SnappedPriceRange
 import org.trading.project.ui.shared.StatusBanner
 import org.trading.project.ui.shared.TradingCard
+import org.trading.project.ui.shared.forVico
+import org.trading.project.ui.shared.putChartPriceScale
 import org.trading.project.ui.shared.rememberClampedAxisLabel
+import org.trading.project.ui.shared.rememberPriceStepPlacer
 import org.trading.project.ui.theme.BuyGreen
 import org.trading.project.ui.theme.SecondaryText
 import org.trading.project.ui.theme.SellRed
@@ -114,28 +117,22 @@ private fun rememberLiveEquityPoint(currentValue: Decimal?): LiveEquityPoint? {
 @Composable
 private fun EquityLineChart(series: EquitySeries, livePoint: LiveEquityPoint?, modifier: Modifier) {
     val modelProducer = remember { CartesianChartModelProducer() }
-    val chartData = remember(series.points, livePoint) {
-        val historicalX = series.points.map { it.at.toEpochMilliseconds() }
-        val historicalY = series.points.map { it.totalEquity.toPlainString().toDouble() }
-        if (livePoint != null) {
-            val lastX = historicalX.lastOrNull()
-            val liveX = if (lastX == null) livePoint.atEpochMs else maxOf(livePoint.atEpochMs, lastX + 1)
-            (historicalX + liveX) to (historicalY + livePoint.totalEquity.toPlainString().toDouble())
-        } else {
-            historicalX to historicalY
-        }
-    }
+    val chartData = remember(series.points, livePoint) { buildEquityChartData(series, livePoint) }
 
     LaunchedEffect(chartData) {
         modelProducer.runTransaction {
             lineModel {
-                series(x = chartData.first, y = chartData.second)
+                series(
+                    x = chartData.x,
+                    y = chartData.y.map { it.toPlainString().toDouble() },
+                )
             }
+            extras { extraStore -> extraStore.putChartPriceScale(chartData.scale.forVico()) }
         }
     }
 
     val includeTimeInLabels = remember(chartData) {
-        val xs = chartData.first
+        val xs = chartData.x
         xs.size >= 2 && xs.last() - xs.first() < INTRADAY_LABEL_SPAN_MS
     }
     val axisColor = SecondaryText.copy(alpha = 0.5f)
@@ -143,8 +140,11 @@ private fun EquityLineChart(series: EquitySeries, livePoint: LiveEquityPoint?, m
     val dateFormatter = remember(includeTimeInLabels) {
         CartesianValueFormatter { _, value, _ -> formatEquityDate(value.toLong(), includeTimeInLabels) }
     }
-    val equityFormatter = remember {
-        CartesianValueFormatter { _, value, _ -> formatCompactUsd(value) }
+    val equityFormatter = remember(chartData) {
+        val decimals = chartData.scale.decimals
+        CartesianValueFormatter { _, value, _ ->
+            String.format(Locale.US, "\$%,.${decimals}f", value)
+        }
     }
     val axisLabelStyle = remember { TextStyle(color = SecondaryText, fontSize = 10.sp) }
     val bottomAxisLabel = rememberClampedAxisLabel(axisLabelStyle)
@@ -158,7 +158,7 @@ private fun EquityLineChart(series: EquitySeries, livePoint: LiveEquityPoint?, m
                         areaFill = LineCartesianLayer.AreaFill.single(Fill(BuyGreen.copy(alpha = 0.15f))),
                     ),
                 ),
-                rangeProvider = PaddedEquityRange,
+                rangeProvider = SnappedPriceRange,
             ),
             bottomAxis = HorizontalAxis.rememberBottom(
                 line = rememberAxisLineComponent(Fill(axisColor)),
@@ -173,6 +173,7 @@ private fun EquityLineChart(series: EquitySeries, livePoint: LiveEquityPoint?, m
                 valueFormatter = equityFormatter,
                 tick = rememberAxisTickComponent(Fill(axisColor)),
                 guideline = rememberAxisGuidelineComponent(Fill(gridColor)),
+                itemPlacer = rememberPriceStepPlacer(),
             ),
         ),
         modelProducer = modelProducer,
@@ -186,26 +187,36 @@ private fun EquityLineChart(series: EquitySeries, livePoint: LiveEquityPoint?, m
     )
 }
 
-/**
- * Pads the value range so ordinary account-value moves are readable; the
- * default Vico range pins the minimum to zero. The padding is at least 1% of
- * the account value, which keeps the axis labels meaningful when the curve is
- * almost flat.
- */
-private object PaddedEquityRange : CartesianLayerRangeProvider {
-    override fun getMinY(minY: Double, maxY: Double, extraStore: ExtraStore): Double {
-        val padded = minY - padding(minY, maxY)
-        return if (minY >= 0.0) padded.coerceAtLeast(0.0) else padded
-    }
+@Immutable
+private class EquityChartData(
+    val x: List<Long>,
+    val y: List<Decimal>,
+    val scale: PriceAxisScale,
+)
 
-    override fun getMaxY(minY: Double, maxY: Double, extraStore: ExtraStore): Double =
-        maxY + padding(minY, maxY)
-
-    private fun padding(minY: Double, maxY: Double): Double {
-        val span = (maxY - minY).takeIf { it > 0.0 } ?: 1.0
-        val value = maxOf(abs(minY), abs(maxY))
-        return maxOf(span * 0.05, value * 0.01, 0.5)
+private fun buildEquityChartData(series: EquitySeries, livePoint: LiveEquityPoint?): EquityChartData {
+    val historicalX = series.points.map { it.at.toEpochMilliseconds() }
+    val historicalY = series.points.map { it.totalEquity }
+    val x: List<Long>
+    val y: List<Decimal>
+    if (livePoint != null) {
+        val lastX = historicalX.lastOrNull()
+        val liveX = if (lastX == null) livePoint.atEpochMs else maxOf(livePoint.atEpochMs, lastX + 1)
+        x = historicalX + liveX
+        y = historicalY + livePoint.totalEquity
+    } else {
+        x = historicalX
+        y = historicalY
     }
+    return EquityChartData(
+        x = x,
+        y = y,
+        scale = priceAxisScale(
+            low = y.minOf { it },
+            high = y.maxOf { it },
+            minimum = Decimal.ZERO,
+        ),
+    )
 }
 
 private fun formatEquityDate(epochMillis: Long, includeTime: Boolean): String {
@@ -216,10 +227,4 @@ private fun formatEquityDate(epochMillis: Long, includeTime: Boolean): String {
     val hour = dateTime.hour.toString().padStart(2, '0')
     val minute = dateTime.minute.toString().padStart(2, '0')
     return "$date $hour:$minute"
-}
-
-private fun formatCompactUsd(value: Double): String = when {
-    abs(value) >= 1_000_000 -> String.format(Locale.US, "$%.1f M", value / 1_000_000)
-    abs(value) >= 1_000 -> String.format(Locale.US, "$%.1f K", value / 1_000)
-    else -> String.format(Locale.US, "$%.0f", value)
 }
