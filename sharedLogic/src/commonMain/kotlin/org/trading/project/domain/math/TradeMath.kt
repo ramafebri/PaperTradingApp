@@ -55,11 +55,15 @@ object TradeMath {
         if (rounded.isZero()) return "\$0.00"
         val plain = rounded.toPlainString()
         val negative = plain.startsWith("-")
-        val unsigned = plain.removePrefix("-")
-        val whole = unsigned.substringBefore('.')
-        val fraction = unsigned.substringAfter('.', "").padEnd(2, '0').take(2)
-        val grouped = whole.reversed().chunked(USD_GROUP_DIGITS).joinToString(",").reversed()
-        val body = "\$$grouped.$fraction"
+        val body = "\$${groupedCents(plain.removePrefix("-"))}"
+        return if (negative) "-$body" else body
+    }
+
+    /** Grouped two-decimal amount with no currency mark, e.g. a 24h BTC volume of `21,841.48`. */
+    fun displayGroupedAmount(value: Decimal): String {
+        val plain = value.roundedForDisplay(2).toPlainString()
+        val negative = plain.startsWith("-")
+        val body = groupedCents(plain.removePrefix("-"))
         return if (negative) "-$body" else body
     }
 
@@ -93,9 +97,48 @@ object TradeMath {
         return Decimal.parse(scaled.toPlainString().substringBefore('.')) / factor
     }
 
+    /**
+     * Dense form for large USD volumes: `1.33B`, `566.67M`, always two decimals and no grouping.
+     * Values below 1000 fall back to [displayUsdAmount]. Rounding may promote a value to the next
+     * unit (999.999M renders as `1.00B`) so the suffix never contradicts the magnitude.
+     */
+    fun displayCompactUsd(value: Decimal): String {
+        if (value.isNegative()) return "-" + displayCompactUsd(-value)
+        val index = COMPACT_UNITS.indexOfFirst { value >= it.threshold }
+        if (index < 0) return displayUsdAmount(value)
+        val unit = COMPACT_UNITS[index]
+        val scaled = divide34(value, unit.threshold).roundedForDisplay(2)
+        if (scaled >= COMPACT_PROMOTION && index > 0) {
+            val larger = COMPACT_UNITS[index - 1]
+            return twoDecimals(divide34(value, larger.threshold)) + larger.suffix
+        }
+        return twoDecimals(scaled) + unit.suffix
+    }
+
+    private fun twoDecimals(value: Decimal): String {
+        val plain = value.roundedForDisplay(2).toPlainString()
+        val fraction = plain.substringAfter('.', "").padEnd(2, '0').take(2)
+        return "${plain.substringBefore('.')}.$fraction"
+    }
+
+    private fun groupedCents(unsigned: String): String {
+        val whole = unsigned.substringBefore('.')
+        val fraction = unsigned.substringAfter('.', "").padEnd(2, '0').take(2)
+        val grouped = whole.reversed().chunked(USD_GROUP_DIGITS).joinToString(",").reversed()
+        return "$grouped.$fraction"
+    }
+
     private operator fun Decimal.div(other: Decimal): Decimal = divide34(this, other)
     private const val USD_GROUP_DIGITS = 3
     private const val BTC_DISPLAY_DECIMALS = 8
+    private val COMPACT_PROMOTION = Decimal.fromLong(1000)
+    private val COMPACT_UNITS = listOf(
+        CompactUnit(Decimal.parse("1000000000000"), "T"),
+        CompactUnit(Decimal.parse("1000000000"), "B"),
+        CompactUnit(Decimal.parse("1000000"), "M"),
+        CompactUnit(Decimal.parse("1000"), "K"),
+    )
+    private class CompactUnit(val threshold: Decimal, val suffix: String)
     private val USD_AMOUNT_PATTERN = Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,2})?")
     private val BTC_AMOUNT_PATTERN = Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,8})?")
     private val USD_INPUT_PATTERN = Regex("[0-9]*(?:\\.[0-9]{0,2})?")

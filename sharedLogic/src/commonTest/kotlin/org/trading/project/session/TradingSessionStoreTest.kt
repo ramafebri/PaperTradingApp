@@ -794,7 +794,14 @@ class TradingSessionStoreTest {
     }
 
     private object FakeTickerSource : TickerRemoteSource {
-        override suspend fun statistics(): TickerStatistics = TickerStatistics(Decimal.ZERO, Instant.DISTANT_PAST)
+        override suspend fun statistics(): TickerStatistics = TickerStatistics(
+            changePercent = Decimal.ZERO,
+            high = Decimal.fromLong(51_000),
+            low = Decimal.fromLong(49_000),
+            baseVolume = Decimal.fromLong(1_200),
+            quoteVolume = Decimal.fromLong(60_000_000),
+            updatedAt = Instant.DISTANT_PAST,
+        )
     }
 
     private class FakeWalletStore(

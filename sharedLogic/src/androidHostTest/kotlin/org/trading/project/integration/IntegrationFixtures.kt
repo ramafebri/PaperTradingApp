@@ -41,7 +41,7 @@ class CountingFeed<T> {
 
 class TestTickerSource(
     var fail: Boolean = false,
-    var result: () -> TickerStatistics = { TickerStatistics(Decimal.ZERO, Instant.DISTANT_PAST) },
+    var result: () -> TickerStatistics = { testTicker() },
 ) : TickerRemoteSource {
     var calls: Int = 0
         private set
@@ -90,6 +90,15 @@ class TestConnectivityObserver : ConnectivityObserver {
         observing = false
     }
 }
+
+fun testTicker(changePercent: Decimal = Decimal.ZERO): TickerStatistics = TickerStatistics(
+    changePercent = changePercent,
+    high = Decimal.fromLong(51_000),
+    low = Decimal.fromLong(49_000),
+    baseVolume = Decimal.fromLong(1_200),
+    quoteVolume = Decimal.fromLong(60_000_000),
+    updatedAt = Instant.DISTANT_PAST,
+)
 
 fun cachedCandle(interval: Interval, index: Long, openPrice: Long = 50_000): Candle {
     val openAt = index * interval.durationMillis

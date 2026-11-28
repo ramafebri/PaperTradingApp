@@ -51,10 +51,25 @@ data class TradeTick(
     val tradeId: Long,
 )
 
+/**
+ * Rolling 24-hour ticker figures. [baseVolume] is quoted in BTC, [quoteVolume] in USD;
+ * they are display-only and never participate in pricing or execution eligibility.
+ */
 data class TickerStatistics(
     val changePercent: Decimal,
+    val high: Decimal,
+    val low: Decimal,
+    val baseVolume: Decimal,
+    val quoteVolume: Decimal,
     val updatedAt: Instant,
-)
+) {
+    init {
+        require(low.isPositive()) { "24h low must be positive" }
+        require(high >= low) { "24h high must not be below 24h low" }
+        require(!baseVolume.isNegative()) { "24h base volume must not be negative" }
+        require(!quoteVolume.isNegative()) { "24h quote volume must not be negative" }
+    }
+}
 
 data class OrderBook(
     val bids: List<OrderBookLevel>,

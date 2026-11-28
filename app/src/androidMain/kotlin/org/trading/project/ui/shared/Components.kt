@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import org.trading.project.ui.theme.SecondaryText
@@ -26,10 +28,15 @@ fun TradingCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
 }
 
 @Composable
-fun MetricRow(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+fun MetricRow(
+    label: String,
+    value: String,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    style: TextStyle = LocalTextStyle.current,
+) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = SecondaryText)
-        Text(value, color = color, fontFamily = FontFamily.Monospace)
+        Text(label, color = SecondaryText, style = style)
+        Text(value, color = color, fontFamily = FontFamily.Monospace, style = style)
     }
 }
 

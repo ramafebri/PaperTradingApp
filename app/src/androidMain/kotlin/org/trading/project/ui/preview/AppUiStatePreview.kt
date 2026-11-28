@@ -88,7 +88,14 @@ internal fun previewPriceSnapshot(price: Int = 95_200): PriceSnapshot {
 }
 
 internal fun previewTicker(changePercent: String = "2.41"): TickerStatistics =
-    TickerStatistics(changePercent = Decimal.parse(changePercent), updatedAt = PREVIEW_INSTANT)
+    TickerStatistics(
+        changePercent = Decimal.parse(changePercent),
+        high = Decimal.parse("96140.50"),
+        low = Decimal.parse("94320.80"),
+        baseVolume = Decimal.parse("12841.48"),
+        quoteVolume = Decimal.parse("1332000000"),
+        updatedAt = PREVIEW_INSTANT,
+    )
 
 internal fun previewWallet(
     usdBalance: Int = 10_000,

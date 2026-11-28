@@ -12,6 +12,7 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -38,7 +39,8 @@ class BinanceRestIntegrationTest {
             when (request.url.encodedPath) {
                 "/api/v3/klines" -> respondJson(klinesJson(listOf(candle)))
                 "/api/v3/ticker/24hr" -> respondJson(
-                    """{"symbol":"BTCUSDT","priceChangePercent":"2.53"}""",
+                    """{"symbol":"BTCUSDT","priceChangePercent":"2.53","highPrice":"51234.50",""" +
+                        """"lowPrice":"49876.10","volume":"12841.48","quoteVolume":"659000000"}""",
                 )
                 "/api/v3/depth" -> respondJson(
                     """{"lastUpdateId":101,"bids":[["50000","1.25"],["49999","0.5"]],"asks":[["50001","2"],["50002","0.25"]]}""",
@@ -56,6 +58,10 @@ class BinanceRestIntegrationTest {
 
         assertEquals(listOf(candle), candles)
         assertEquals(Decimal.parse("2.53"), ticker.changePercent)
+        assertEquals(Decimal.parse("51234.50"), ticker.high)
+        assertEquals(Decimal.parse("49876.10"), ticker.low)
+        assertEquals(Decimal.parse("12841.48"), ticker.baseVolume)
+        assertEquals(Decimal.parse("659000000"), ticker.quoteVolume)
         assertEquals(TEST_NOW, ticker.updatedAt)
         assertEquals(101L, orderBook.lastUpdateId)
         assertEquals(Decimal.parse("50000"), orderBook.bids.first().price)
@@ -70,6 +76,31 @@ class BinanceRestIntegrationTest {
         assertEquals("500", requests.first().limit)
         assertEquals("20", requests.last().limit)
         assertTrue(requests.none { it.path.contains("order", ignoreCase = true) })
+    }
+
+    @Test
+    fun statisticsRejectsATickerMissingTheVolumeFigures() = runTest {
+        val source = sourceReturning(
+            """{"symbol":"BTCUSDT","priceChangePercent":"2.53","highPrice":"51234.50","lowPrice":"49876.10","volume":"12841.48"}""",
+        )
+
+        assertFailsWith<IllegalStateException> { source.statistics() }
+    }
+
+    @Test
+    fun statisticsRejectsAHighBelowTheLow() = runTest {
+        val source = sourceReturning(
+            """{"symbol":"BTCUSDT","priceChangePercent":"2.53","highPrice":"100.00","lowPrice":"200.00","volume":"1.00","quoteVolume":"150.00"}""",
+        )
+
+        assertFailsWith<IllegalArgumentException> { source.statistics() }
+    }
+
+    private fun sourceReturning(payload: String): BinanceRestSource {
+        val client = HttpClient(MockEngine { respondJson(payload) }) {
+            install(ContentNegotiation) { json(json) }
+        }
+        return BinanceRestSource(client, json, clock)
     }
 
     private fun MockRequestHandleScope.respondJson(
