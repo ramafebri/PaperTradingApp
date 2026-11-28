@@ -130,7 +130,7 @@ fun MarketScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onTrade: (Ord
     ) {
         Text("BTC/USD", style = MaterialTheme.typography.titleLarge)
         Text(
-            state.latestPrice?.price?.let(TradeMath::displayUsdAmount) ?: "—",
+            state.livePrice?.price?.let(TradeMath::displayUsdAmount) ?: "—",
             style = MaterialTheme.typography.headlineLarge,
             color = if (state.tickerStale) MaterialTheme.colorScheme.onBackground else if (state.ticker?.changePercent?.isNegative() == true) SellRed else BuyGreen,
         )
@@ -161,7 +161,7 @@ fun MarketScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onTrade: (Ord
         Text("Order Book", style = MaterialTheme.typography.titleMedium)
         OrderBookPanel(
             orderBookState = state.orderBookState,
-            currentPrice = state.latestPrice?.price,
+            currentPrice = state.livePrice?.price,
             depth = ORDER_BOOK_DEPTH,
             midPriceColor = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.fillMaxWidth(),

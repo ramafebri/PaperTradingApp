@@ -31,10 +31,11 @@ import org.trading.project.domain.model.OrderBookState
 import org.trading.project.domain.model.OrderSide
 import org.trading.project.domain.model.OrderType
 import org.trading.project.domain.model.Portfolio
-import org.trading.project.domain.model.PriceAvailability
 import org.trading.project.domain.model.PriceSnapshot
 import org.trading.project.domain.model.TickerStatistics
 import org.trading.project.domain.model.Trade
+import org.trading.project.domain.model.Valuation
+import org.trading.project.domain.model.ValuationQuote
 import org.trading.project.domain.model.Wallet
 import org.trading.project.session.AppUiState
 import org.trading.project.ui.theme.PaperTradingTheme
@@ -107,17 +108,15 @@ internal fun previewWallet(
     reservedCostBasis = Decimal.ZERO,
 )
 
-internal fun previewPortfolio(priceStale: Boolean = false): Portfolio {
-    val wallet = previewWallet()
-    return Portfolio(
-        wallet = wallet,
-        totalValue = Decimal.parse("10436.40"),
-        averageEntry = Decimal.parse("92150.00"),
+internal fun previewPortfolio(
+    valuation: Valuation = Valuation.Live(
+        total = Decimal.parse("10436.40"),
         unrealizedPnl = Decimal.parse("302.85"),
-        priceAvailable = true,
-        priceStale = priceStale,
-    )
-}
+    ),
+): Portfolio = Portfolio(
+    averageEntry = Decimal.parse("92150.00"),
+    valuation = valuation,
+)
 
 internal fun previewOrderBook(levels: Int = 12): OrderBook {
     val bids = (0 until levels).map { index ->
@@ -242,8 +241,8 @@ internal fun previewState(): AppUiState = AppUiState(
     portfolio = previewPortfolio(),
     candles = previewCandles(),
     selectedInterval = Interval.ONE_DAY,
-    latestPrice = previewPriceSnapshot(),
-    priceAvailability = PriceAvailability.LIVE,
+    livePrice = previewPriceSnapshot(),
+    displayQuote = ValuationQuote(previewPriceSnapshot().price, PREVIEW_INSTANT),
     connected = true,
     hasInternetConnection = true,
     ticker = previewTicker(),

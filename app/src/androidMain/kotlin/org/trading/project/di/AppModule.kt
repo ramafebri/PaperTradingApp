@@ -67,8 +67,8 @@ fun appModule(application: PaperTradingApplication) = module {
         val store = inject<TradingSessionStore>()
         ExecutionEligibility(
             foreground = { store.value.state.value.foreground },
-            connectedSession = { store.value.state.value.latestPrice?.sessionId },
-            latestSnapshot = { store.value.state.value.latestPrice },
+            connectedSession = { store.value.state.value.livePrice?.sessionId },
+            latestSnapshot = { store.value.state.value.livePrice },
         )
     }
     single { OrderExecutor(get(), get(), get()) }

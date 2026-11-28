@@ -36,7 +36,7 @@ class BackgroundLimitOrderFillTest {
 
                 harness.setForeground(false)
                 awaitUntil("backgrounded") {
-                    !harness.state.value.foreground && harness.state.value.latestPrice == null
+                    !harness.state.value.foreground && harness.state.value.livePrice == null
                 }
                 awaitUntil("trade stream subscribed") { harness.tradeFeed.activeCollectors > 0 }
 

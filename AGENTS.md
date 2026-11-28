@@ -178,10 +178,13 @@ Only `app` is compiled with the Compose compiler. `sharedLogic` must stay free o
 
 Important wallet semantics: `usdBalance` and `btcBalance` are **available** amounts. `totalUsd`, `totalBtc`, and `totalCostBasis` include amounts reserved by open limit orders.
 
+Portfolio valuation semantics: `AppUiState.portfolio` is derived once by `withDerivedPortfolio()` as a `Valuation` (`Live`, `Stale`, `CashOnly`, `Unavailable`). `livePrice` is non-null only while a fresh quote is available and is the only price execution, the market/trade screens, and the equity series may read. `displayQuote` retains the last observed price for valuation display and must never reach `ExecutionEligibility`. A zero-BTC wallet is `CashOnly` at exactly `totalUsd`. The Portfolio headline, banner, unrealized PnL, and equity card render the same valuation; do not add a UI fallback to `wallet.totalUsd`.
+
 ## Testing expectations
 
 - Add `commonTest` coverage for pure rules: parsing, decimal math, fees/slippage invariants, insufficient funds/assets, average entry price, realized/unrealized PnL, candle validation, and state transitions.
 - Add `androidHostTest` integration coverage when persistence, transactions, migrations, or session wiring changes. Use `SessionTestHarness` and the real SQLDelight schema; replace only network feeds, clock, and foreground signals.
+- When a test only needs an open BTC position, seed it with `walletStore.commit(...)` instead of submitting a market order; exercising the executor alongside the equity bootstrap makes integration tests timing-sensitive.
 - Keep `app` tests focused on wiring and lifecycle behavior; do not duplicate domain logic there.
 - A behavior change is not done until the relevant test is added or updated.
 - Verify that no buy or sell path sends a trading network request.

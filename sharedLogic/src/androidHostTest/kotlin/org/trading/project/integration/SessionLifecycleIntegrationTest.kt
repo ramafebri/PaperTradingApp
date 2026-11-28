@@ -51,14 +51,14 @@ class SessionLifecycleIntegrationTest {
             harness.setForeground(false)
             awaitUntil("execution invalidated") {
                 !harness.state.value.foreground &&
-                    harness.state.value.latestPrice == null &&
+                    harness.state.value.livePrice == null &&
                     harness.state.value.priceAvailability ==
-                    org.trading.project.domain.model.PriceAvailability.UNAVAILABLE
+                    org.trading.project.domain.model.PriceAvailability.STALE
             }
 
             harness.setForeground(true)
             awaitUntil("new session has no price") { harness.priceFeed.activeCollectors == 1 }
-            assertTrue(harness.state.value.latestPrice == null)
+            assertTrue(harness.state.value.livePrice == null)
         }
     }
 }

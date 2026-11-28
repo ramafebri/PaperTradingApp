@@ -34,8 +34,8 @@ fun createIosTradingSession(foreground: MutableStateFlow<Boolean>): TradingSessi
     lateinit var store: TradingSessionStore
     val eligibility = ExecutionEligibility(
         foreground = { foreground.value },
-        connectedSession = { store.state.value.latestPrice?.sessionId },
-        latestSnapshot = { store.state.value.latestPrice },
+        connectedSession = { store.state.value.livePrice?.sessionId },
+        latestSnapshot = { store.state.value.livePrice },
     )
     val limitOrderManager = LimitOrderManager(limitOrderStore, walletStore, eligibility, IosWallClock)
     store = TradingSessionStore(

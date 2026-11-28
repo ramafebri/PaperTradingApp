@@ -17,6 +17,7 @@ import org.trading.project.domain.model.Interval
 import org.trading.project.domain.model.LimitOrder
 import org.trading.project.domain.model.LimitOrderStatus
 import org.trading.project.domain.model.OrderSide
+import org.trading.project.domain.model.ValuationQuote
 import org.trading.project.session.AppIntent
 
 class EquitySeriesIntegrationTest {
@@ -108,7 +109,14 @@ class EquitySeriesIntegrationTest {
             assertEquity("5000", reserved.usdBalance)
             assertEquity("5000", reserved.reservedUsd)
             assertEquity("10000", reserved.totalUsd)
-            assertEquity("10000", PortfolioAccounting.value(reserved, Decimal.parse("50000")).totalValue!!)
+            assertEquity(
+                "10000",
+                PortfolioAccounting.valuation(
+                    reserved,
+                    ValuationQuote(Decimal.parse("50000"), TEST_NOW),
+                    live = true,
+                ).total!!,
+            )
         }
     }
 
@@ -135,7 +143,7 @@ class EquitySeriesIntegrationTest {
 
         awaitUntil("wallet top-up") { harness.state.value.wallet?.usdBalance?.compareTo(Decimal.parse("10250.50")) == 0 }
         awaitUntil("live portfolio") {
-            harness.state.value.portfolio?.totalValue?.compareTo(Decimal.parse("10250.50")) == 0
+            harness.state.value.portfolio?.valuation?.total?.compareTo(Decimal.parse("10250.50")) == 0
         }
         val deposits = database.db.cashFlowQueries.selectCashFlows().executeAsList().filter { it.kind == "DEPOSIT" }
         assertEquals(1, deposits.size)

@@ -90,12 +90,8 @@ data class TradeTransition(
 )
 
 data class Portfolio(
-    val wallet: Wallet,
-    val totalValue: Decimal?,
     val averageEntry: Decimal,
-    val unrealizedPnl: Decimal?,
-    val priceAvailable: Boolean,
-    val priceStale: Boolean,
+    val valuation: Valuation,
 )
 
 data class LedgerPage(

@@ -5,6 +5,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -12,6 +13,7 @@ import org.trading.project.domain.math.WalletTransition
 import org.trading.project.domain.model.AmountUnit
 import org.trading.project.domain.model.Interval
 import org.trading.project.domain.model.OrderSide
+import org.trading.project.domain.model.Valuation
 import org.trading.project.session.AppIntent
 
 class OfflineRestartIntegrationTest {
@@ -48,6 +50,7 @@ class OfflineRestartIntegrationTest {
             assertEquals(listOf(expectedCandle), harness.state.value.candles)
             assertTrue(harness.state.value.chartCached)
             assertTrue(failingRemote.calls > 0)
+            assertIs<Valuation.Unavailable>(harness.state.value.portfolio?.valuation)
 
             harness.dispatch(AppIntent.AmountChanged("100"))
             assertFalse(harness.state.value.canSubmitOrder)

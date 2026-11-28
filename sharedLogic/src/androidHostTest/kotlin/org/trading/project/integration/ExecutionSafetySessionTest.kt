@@ -12,7 +12,9 @@ class ExecutionSafetySessionTest {
     fun staleTickRejectsSubmissionAndLeavesDatabaseUntouched() = sessionTest { harness, database ->
         harness.emitConnected(1)
         harness.emitTick("50000", mark = staleMark())
-        awaitUntil("captured stale price") { harness.state.value.latestPrice != null }
+        awaitUntil("retained stale quote") { harness.state.value.displayQuote != null }
+        assertNull(harness.state.value.livePrice)
+        assertEquals(PriceAvailability.STALE, harness.state.value.priceAvailability)
 
         harness.dispatch(AppIntent.AmountChanged("1000"))
         harness.dispatch(AppIntent.SubmitOrder)
@@ -30,7 +32,7 @@ class ExecutionSafetySessionTest {
         awaitUntil("live price") { harness.state.value.priceAvailability == PriceAvailability.LIVE }
 
         harness.emitDisconnected()
-        awaitUntil("disconnected state") { !harness.state.value.connected && harness.state.value.latestPrice == null }
+        awaitUntil("disconnected state") { !harness.state.value.connected && harness.state.value.livePrice == null }
 
         harness.dispatch(AppIntent.AmountChanged("1000"))
         harness.dispatch(AppIntent.SubmitOrder)
@@ -47,7 +49,7 @@ class ExecutionSafetySessionTest {
         awaitUntil("live price") { harness.state.value.priceAvailability == PriceAvailability.LIVE }
 
         harness.setForeground(false)
-        awaitUntil("background state") { !harness.state.value.foreground && harness.state.value.latestPrice == null }
+        awaitUntil("background state") { !harness.state.value.foreground && harness.state.value.livePrice == null }
 
         harness.dispatch(AppIntent.AmountChanged("1000"))
         harness.dispatch(AppIntent.SubmitOrder)
@@ -64,7 +66,7 @@ class ExecutionSafetySessionTest {
         awaitUntil("live price") { harness.state.value.priceAvailability == PriceAvailability.LIVE }
 
         harness.emitConnected(2)
-        awaitUntil("new session without price") { harness.state.value.latestPrice == null }
+        awaitUntil("new session without price") { harness.state.value.livePrice == null }
 
         harness.dispatch(AppIntent.AmountChanged("1000"))
         harness.dispatch(AppIntent.SubmitOrder)
@@ -81,7 +83,7 @@ class ExecutionSafetySessionTest {
         awaitUntil("live price") { harness.state.value.priceAvailability == PriceAvailability.LIVE }
 
         harness.emitConnected(2)
-        awaitUntil("new session without price") { harness.state.value.latestPrice == null }
+        awaitUntil("new session without price") { harness.state.value.livePrice == null }
         harness.dispatch(AppIntent.AmountChanged("1000"))
         harness.dispatch(AppIntent.SubmitOrder)
         awaitUntil("first rejection") { harness.state.value.message != null }
