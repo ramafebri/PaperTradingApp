@@ -49,7 +49,6 @@ import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineCom
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisLineComponent
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisTickComponent
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
-import com.patrykandpatrick.vico.compose.cartesian.data.CartesianLayerRangeProvider
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.candlestickModel
 import com.patrykandpatrick.vico.compose.cartesian.layer.CandlestickCartesianLayer
@@ -60,27 +59,30 @@ import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
 import com.patrykandpatrick.vico.compose.cartesian.rememberVicoZoomState
 import com.patrykandpatrick.vico.compose.common.Fill
 import com.patrykandpatrick.vico.compose.common.component.rememberLineComponent
-import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import org.trading.project.domain.math.PriceAxisScale
 import org.trading.project.domain.math.TradeMath
+import org.trading.project.domain.math.priceAxisScale
 import org.trading.project.domain.model.Candle
 import org.trading.project.domain.model.Interval
 import org.trading.project.domain.model.OrderSide
 import org.trading.project.session.AppIntent
 import org.trading.project.session.AppUiState
 import org.trading.project.ui.shared.OrderBookPanel
+import org.trading.project.ui.shared.SnappedPriceRange
+import org.trading.project.ui.shared.forVico
+import org.trading.project.ui.shared.putChartPriceScale
 import org.trading.project.ui.shared.rememberClampedAxisLabel
+import org.trading.project.ui.shared.rememberPriceStepPlacer
 import org.trading.project.ui.theme.BuyGreen
 import org.trading.project.ui.theme.SecondaryText
 import org.trading.project.ui.theme.SellRed
 
 private const val STICK_TO_END_TOLERANCE = 0.5f
-private const val PRICE_RANGE_PADDING_FRACTION = 0.04
-private const val MIN_PRICE_RANGE_PADDING = 0.01
 private const val CANDLE_WIDTH_DP = 8f
 private const val CHART_HEIGHT_DP = 300
 private const val ORDER_BOOK_DEPTH = 20
@@ -107,29 +109,16 @@ private class ChartData(
     // Absolute candle indexes keep a single x unit per candle across interval changes.
     val xValues: List<Double> = candles.indices.map { (firstIndex + it).toDouble() }
 
+    // Fitted to the visible window only, so the axis rescales as the viewport pans and zooms.
+    val priceScale: PriceAxisScale = priceAxisScale(
+        low = candles.minOf { it.low },
+        high = candles.maxOf { it.high },
+    )
+
     // Vico forbids a blank label, so out-of-range values fall back to the nearest rendered candle.
     fun formatX(value: Double): String {
         val index = (value.toInt() - firstIndex).coerceIn(candles.indices)
         return formatChartTimestamp(candles[index].openTime.toEpochMilliseconds(), interval)
-    }
-}
-
-/**
- * Pads the visible candles' low/high range equally on both sides, so the candle band's midpoint
- * stays at the plot's vertical center and wicks never touch the layer edges. Unlike
- * [CartesianLayerRangeProvider.auto], it never pins the minimum to zero, and because the model
- * contains only the viewport it rescales as the window pans and zooms.
- */
-internal object PaddedPriceRange : CartesianLayerRangeProvider {
-    override fun getMinY(minY: Double, maxY: Double, extraStore: ExtraStore): Double =
-        minY - padding(minY, maxY)
-
-    override fun getMaxY(minY: Double, maxY: Double, extraStore: ExtraStore): Double =
-        maxY + padding(minY, maxY)
-
-    private fun padding(minY: Double, maxY: Double): Double {
-        val span = (maxY - minY).takeIf { it > 0.0 } ?: 1.0
-        return maxOf(span * PRICE_RANGE_PADDING_FRACTION, MIN_PRICE_RANGE_PADDING)
     }
 }
 
@@ -237,6 +226,7 @@ private fun CandleChartPlot(chartData: ChartData, modifier: Modifier) {
                 low = chartData.candles.map { it.low.toPlainString().toDouble() },
                 high = chartData.candles.map { it.high.toPlainString().toDouble() },
             )
+            extras { extraStore -> extraStore.putChartPriceScale(chartData.priceScale.forVico()) }
         }
     }
     val axisColor = SecondaryText.copy(alpha = 0.5f)
@@ -258,7 +248,7 @@ private fun CandleChartPlot(chartData: ChartData, modifier: Modifier) {
                     neutral = CandlestickCartesianLayer.Candle(rememberLineComponent(Fill(SecondaryText), CANDLE_WIDTH_DP.dp)),
                     bearish = CandlestickCartesianLayer.Candle(rememberLineComponent(Fill(SellRed), CANDLE_WIDTH_DP.dp)),
                 ),
-                rangeProvider = PaddedPriceRange,
+                rangeProvider = SnappedPriceRange,
             ),
             bottomAxis = HorizontalAxis.rememberBottom(
                 line = rememberAxisLineComponent(Fill(axisColor)),
@@ -273,6 +263,7 @@ private fun CandleChartPlot(chartData: ChartData, modifier: Modifier) {
                 valueFormatter = priceFormatter,
                 tick = rememberAxisTickComponent(Fill(axisColor)),
                 guideline = rememberAxisGuidelineComponent(Fill(gridColor)),
+                itemPlacer = rememberPriceStepPlacer(),
             ),
         ),
         modelProducer = modelProducer,
