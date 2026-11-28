@@ -358,12 +358,17 @@ On Windows, use `gradlew.bat` instead of `./gradlew`.
 ./gradlew detekt
 ./gradlew :app:lintDebug
 ./gradlew koverHtmlReport
+
+# Compose compiler stability diagnostics (opt-in)
+./gradlew :app:compileDebugKotlinAndroid -PcomposeReports=true
 ```
 
 Reports land in:
 
 - detekt: `<module>/build/reports/detekt/`
 - Android Lint: `app/build/reports/lint-results-debug.*`
+- Compose stability: `app/build/reports/compose/` (reports) and
+  `app/build/metrics/compose/` (metrics)
 - Kover HTML: `sharedLogic/build/reports/kover/html/index.html`,
   `app/build/reports/kover/htmlDebug/index.html`, merged in `build/reports/kover/html/index.html`
 - Kover XML: `sharedLogic/build/reports/kover/report.xml`,

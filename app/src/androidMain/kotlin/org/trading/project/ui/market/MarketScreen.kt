@@ -20,6 +20,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +88,7 @@ private fun formatChartTimestamp(epochMillis: Long, interval: Interval): String 
 // Immutable snapshot of everything the chart renders for a given (candles, interval) pair.
 // The model transaction and the axis formatter both read from a single instance, so they stay
 // consistent even while Compose recomposes with a new interval before the model is rebuilt.
+@Immutable
 private class ChartData(
     val candles: List<Candle>,
     val interval: Interval,
@@ -126,7 +128,11 @@ fun MarketScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onTrade: (Ord
             }
         }
         Box(modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT_DP.dp)) {
-            CandleChart(state, modifier = Modifier.fillMaxSize())
+            CandleChart(
+                candles = state.candles,
+                interval = state.selectedInterval,
+                modifier = Modifier.fillMaxSize(),
+            )
             if (state.chartLoading) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             }
@@ -137,7 +143,8 @@ fun MarketScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onTrade: (Ord
         }
         Text("Order Book", style = MaterialTheme.typography.titleMedium)
         OrderBookPanel(
-            state = state,
+            orderBookState = state.orderBookState,
+            currentPrice = state.latestPrice?.price,
             depth = ORDER_BOOK_DEPTH,
             midPriceColor = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.fillMaxWidth(),
@@ -147,8 +154,7 @@ fun MarketScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onTrade: (Ord
 }
 
 @Composable
-private fun CandleChart(state: AppUiState, modifier: Modifier) {
-    val candles = state.candles
+private fun CandleChart(candles: List<Candle>, interval: Interval, modifier: Modifier) {
     if (candles.isEmpty()) {
         // Keep the chart's space reserved so the layout doesn't jump; the loading
         // overlay or error banner communicates the state instead.
@@ -158,7 +164,7 @@ private fun CandleChart(state: AppUiState, modifier: Modifier) {
     // Bundle the candles, interval, and x-values into one atomically-remembered snapshot.
     // The model transaction and the axis formatter both read from this single snapshot, so
     // they can never observe a transient mix of a new interval with the previous chart model.
-    val chartData = remember(candles, state.selectedInterval) { ChartData(candles, state.selectedInterval) }
+    val chartData = remember(candles, interval) { ChartData(candles, interval) }
     val modelProducer = remember { CartesianChartModelProducer() }
     LaunchedEffect(chartData) {
         modelProducer.runTransaction {
@@ -199,7 +205,7 @@ private fun CandleChart(state: AppUiState, modifier: Modifier) {
         maxZoom = maxZoom,
     )
     val stickToEnd = remember { mutableStateOf(true) }
-    LaunchedEffect(state.selectedInterval, scrollState) {
+    LaunchedEffect(interval, scrollState) {
         stickToEnd.value = true
         scrollState.scroll(Scroll.Absolute.End)
     }

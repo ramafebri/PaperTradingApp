@@ -38,10 +38,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.trading.project.domain.math.TradeMath
 import org.trading.project.domain.model.AmountPreset
+import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.LimitOrder
 import org.trading.project.domain.model.OrderSide
+import org.trading.project.domain.model.Wallet
 import org.trading.project.session.AppIntent
-import org.trading.project.session.AppUiState
 import org.trading.project.ui.theme.AccentYellow
 import org.trading.project.ui.theme.BuyGreen
 import org.trading.project.ui.theme.SecondaryText
@@ -51,8 +52,14 @@ import org.trading.project.ui.theme.TradingSurface
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModifyOrderBottomSheet(
-    state: AppUiState,
     order: LimitOrder,
+    currentPrice: Decimal?,
+    priceInput: String,
+    quantityInput: String,
+    totalInput: String,
+    submitting: Boolean,
+    error: String?,
+    wallet: Wallet?,
     dispatch: (AppIntent) -> Unit,
 ) {
     ModalBottomSheet(
@@ -63,14 +70,30 @@ fun ModifyOrderBottomSheet(
         ),
         containerColor = TradingSurface,
     ) {
-        ModifyOrderSheetContent(state = state, order = order, dispatch = dispatch)
+        ModifyOrderSheetContent(
+            order = order,
+            currentPrice = currentPrice,
+            priceInput = priceInput,
+            quantityInput = quantityInput,
+            totalInput = totalInput,
+            submitting = submitting,
+            error = error,
+            wallet = wallet,
+            dispatch = dispatch,
+        )
     }
 }
 
 @Composable
 internal fun ModifyOrderSheetContent(
-    state: AppUiState,
     order: LimitOrder,
+    currentPrice: Decimal?,
+    priceInput: String,
+    quantityInput: String,
+    totalInput: String,
+    submitting: Boolean,
+    error: String?,
+    wallet: Wallet?,
     dispatch: (AppIntent) -> Unit,
 ) {
     val scrollState = rememberScrollState()
@@ -87,19 +110,19 @@ internal fun ModifyOrderSheetContent(
         ModifyOrderHeader(onDismiss = { dispatch(AppIntent.DismissModifyOrder) })
         ModifyOrderSummary(order = order)
 
-        InfoRow(label = "Current price", value = state.latestPrice?.price?.let { TradeMath.displayUsdAmount(it) } ?: "—")
+        InfoRow(label = "Current price", value = currentPrice?.let { TradeMath.displayUsdAmount(it) } ?: "—")
         InfoRow(label = "Price", value = TradeMath.displayUsdAmount(order.limitPrice))
         InfoRow(label = "Order quantity", value = "${TradeMath.displayBtc(order.quantity)} BTC")
 
         ModifyInputField(
             label = "Price (USD)",
-            value = state.modifyPriceInput,
+            value = priceInput,
             onValueChange = { dispatch(AppIntent.ModifyPriceChanged(it)) },
         )
 
         ModifyInputField(
             label = "Order quantity (BTC)",
-            value = state.modifyQuantityInput,
+            value = quantityInput,
             onValueChange = { dispatch(AppIntent.ModifyQuantityChanged(it)) },
         )
 
@@ -107,21 +130,26 @@ internal fun ModifyOrderSheetContent(
 
         ModifyInputField(
             label = "Total (USD)",
-            value = state.modifyTotalInput,
+            value = totalInput,
             onValueChange = { dispatch(AppIntent.ModifyTotalChanged(it)) },
         )
 
-        InfoRow(label = "Available", value = availableBalance(state = state, order = order))
+        InfoRow(label = "Available", value = availableBalance(wallet = wallet, order = order))
 
-        state.modifyError?.let { error ->
+        error?.let { message ->
             Text(
-                text = error,
+                text = message,
                 color = SellRed,
                 fontSize = 14.sp,
             )
         }
 
-        ConfirmModifyButton(state = state, dispatch = dispatch)
+        ConfirmModifyButton(
+            submitting = submitting,
+            price = priceInput,
+            quantity = quantityInput,
+            dispatch = dispatch,
+        )
     }
 }
 
@@ -194,10 +222,15 @@ private fun ModifyAmountPresets(dispatch: (AppIntent) -> Unit) {
 }
 
 @Composable
-private fun ConfirmModifyButton(state: AppUiState, dispatch: (AppIntent) -> Unit) {
+private fun ConfirmModifyButton(
+    submitting: Boolean,
+    price: String,
+    quantity: String,
+    dispatch: (AppIntent) -> Unit,
+) {
     Button(
         onClick = { dispatch(AppIntent.ConfirmModifyOrder) },
-        enabled = !state.modifySubmitting && state.modifyPriceInput.isNotEmpty() && state.modifyQuantityInput.isNotEmpty(),
+        enabled = !submitting && price.isNotEmpty() && quantity.isNotEmpty(),
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp),
@@ -209,7 +242,7 @@ private fun ConfirmModifyButton(state: AppUiState, dispatch: (AppIntent) -> Unit
         ),
     ) {
         Text(
-            text = if (state.modifySubmitting) "Confirming…" else "Confirm",
+            text = if (submitting) "Confirming…" else "Confirm",
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -223,9 +256,9 @@ private fun presetLabel(preset: AmountPreset): String =
         "${preset.numerator * 100 / preset.denominator}%"
     }
 
-private fun availableBalance(state: AppUiState, order: LimitOrder): String = when (order.side) {
-    OrderSide.BUY -> state.wallet?.usdBalance?.let { TradeMath.displayUsdAmount(it) } ?: "—"
-    OrderSide.SELL -> state.wallet?.btcBalance?.let { "${TradeMath.displayBtc(it)} BTC" } ?: "—"
+private fun availableBalance(wallet: Wallet?, order: LimitOrder): String = when (order.side) {
+    OrderSide.BUY -> wallet?.usdBalance?.let { TradeMath.displayUsdAmount(it) } ?: "—"
+    OrderSide.SELL -> wallet?.btcBalance?.let { "${TradeMath.displayBtc(it)} BTC" } ?: "—"
 }
 
 @Composable

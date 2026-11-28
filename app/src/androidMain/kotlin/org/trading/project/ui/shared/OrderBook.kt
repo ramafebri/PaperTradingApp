@@ -22,14 +22,14 @@ import org.trading.project.domain.math.TradeMath
 import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.OrderBook
 import org.trading.project.domain.model.OrderBookState
-import org.trading.project.session.AppUiState
 import org.trading.project.ui.theme.BuyGreen
 import org.trading.project.ui.theme.SecondaryText
 import org.trading.project.ui.theme.SellRed
 
 @Composable
 fun OrderBookPanel(
-    state: AppUiState,
+    orderBookState: OrderBookState,
+    currentPrice: Decimal?,
     depth: Int,
     midPriceColor: Color,
     modifier: Modifier = Modifier,
@@ -43,7 +43,7 @@ fun OrderBookPanel(
         }
         Spacer(modifier = Modifier.height(8.dp))
 
-        when (val orderBookState = state.orderBookState) {
+        when (orderBookState) {
             is OrderBookState.Loading -> {
                 OrderBookLoading(depth, sideBySide)
             }
@@ -59,7 +59,7 @@ fun OrderBookPanel(
                 } else {
                     OrderBookContent(
                         orderBook = orderBookState.orderBook,
-                        currentPrice = state.latestPrice?.price,
+                        currentPrice = currentPrice,
                         midPriceColor = midPriceColor,
                         depth = depth,
                     )

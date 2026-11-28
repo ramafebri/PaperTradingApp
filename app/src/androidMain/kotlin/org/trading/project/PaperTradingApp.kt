@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -40,13 +41,18 @@ fun PaperTradingApp() {
     var showTopUp by rememberSaveable { mutableStateOf(false) }
     var showWithdraw by rememberSaveable { mutableStateOf(false) }
     val destination = Destination.valueOf(destinationName)
-    val closeTopUp: () -> Unit = {
-        showTopUp = false
-        store.dispatch(AppIntent.DismissTopUp)
+    val dispatch: (AppIntent) -> Unit = remember(store) { store::dispatch }
+    val closeTopUp: () -> Unit = remember(store) {
+        {
+            showTopUp = false
+            dispatch(AppIntent.DismissTopUp)
+        }
     }
-    val closeWithdraw: () -> Unit = {
-        showWithdraw = false
-        store.dispatch(AppIntent.DismissWithdraw)
+    val closeWithdraw: () -> Unit = remember(store) {
+        {
+            showWithdraw = false
+            dispatch(AppIntent.DismissWithdraw)
+        }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -89,17 +95,17 @@ fun PaperTradingApp() {
                 OfflineBanner(isVisible = !state.hasInternetConnection)
                 androidx.compose.foundation.layout.Box(modifier = Modifier.weight(1f)) {
                     if (showTopUp) {
-                        TopUpScreen(state, store::dispatch, onClose = closeTopUp)
+                        TopUpScreen(state, dispatch, onClose = closeTopUp)
                     } else if (showWithdraw) {
-                        WithdrawScreen(state, store::dispatch, onClose = closeWithdraw)
+                        WithdrawScreen(state, dispatch, onClose = closeWithdraw)
                     } else when (destination) {
-                        Destination.MARKET -> MarketScreen(state, store::dispatch) { side ->
-                            store.dispatch(AppIntent.SelectSide(side))
+                        Destination.MARKET -> MarketScreen(state, dispatch) { side ->
+                            dispatch(AppIntent.SelectSide(side))
                             destinationName = Destination.TRADE.name
                         }
-                        Destination.TRADE -> TradeScreen(state, store::dispatch)
+                        Destination.TRADE -> TradeScreen(state, dispatch)
                         Destination.PORTFOLIO -> PortfolioScreen(state, onTopUpClick = { showTopUp = true }, onWithdrawClick = { showWithdraw = true })
-                        Destination.HISTORY -> HistoryScreen(state, store::dispatch)
+                        Destination.HISTORY -> HistoryScreen(state, dispatch)
                     }
                 }
             }

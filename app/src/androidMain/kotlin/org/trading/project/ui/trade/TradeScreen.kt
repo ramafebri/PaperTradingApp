@@ -1,50 +1,29 @@
 package org.trading.project.ui.trade
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.trading.project.domain.math.TradeMath
-import org.trading.project.domain.model.AmountPreset
 import org.trading.project.domain.model.OrderSide
 import org.trading.project.domain.model.OrderType
 import org.trading.project.session.AppIntent
 import org.trading.project.session.AppUiState
 import org.trading.project.ui.shared.OrderBookPanel
 import org.trading.project.ui.shared.StatusBanner
-import org.trading.project.ui.theme.AccentYellow
 import org.trading.project.ui.theme.BuyGreen
-import org.trading.project.ui.theme.SecondaryText
 import org.trading.project.ui.theme.SellRed
 import org.trading.project.ui.theme.TradingSurface
 
@@ -79,26 +58,32 @@ fun TradeScreen(state: AppUiState, dispatch: (AppIntent) -> Unit) {
                 )
                 if (state.selectedOrderType == OrderType.LIMIT) {
                     PriceInput(
-                        state = state,
+                        value = state.priceInput,
+                        isError = state.priceInputError != null,
                         onPriceChanged = { dispatch(AppIntent.PriceChanged(it)) },
                     )
                 }
                 AmountInput(
-                    state = state,
+                    side = state.selectedSide,
+                    orderType = state.selectedOrderType,
+                    value = state.amountInput,
+                    isError = state.inputError != null,
                     onAmountChanged = { dispatch(AppIntent.AmountChanged(it)) },
                 )
                 if (state.selectedOrderType == OrderType.LIMIT) {
                     TotalInput(
-                        state = state,
+                        value = state.totalInput,
                         onTotalChanged = { dispatch(AppIntent.TotalChanged(it)) },
                     )
                 }
                 PercentageButtons(
                     onPresetSelected = { dispatch(AppIntent.ApplyPreset(it)) },
                 )
-                AvailableBalance(state = state)
+                AvailableBalance(side = state.selectedSide, wallet = state.wallet)
                 TradeActionButton(
-                    state = state,
+                    side = state.selectedSide,
+                    canSubmitOrder = state.canSubmitOrder,
+                    submitting = state.submitting,
                     onSubmit = { dispatch(AppIntent.SubmitOrder) },
                 )
 
@@ -112,7 +97,8 @@ fun TradeScreen(state: AppUiState, dispatch: (AppIntent) -> Unit) {
                 }
             }
             OrderBookPanel(
-                state = state,
+                orderBookState = state.orderBookState,
+                currentPrice = state.latestPrice?.price,
                 depth = TRADE_ORDER_BOOK_DEPTH,
                 midPriceColor = if (state.selectedSide == OrderSide.BUY) SellRed else BuyGreen,
                 modifier = Modifier
@@ -122,353 +108,29 @@ fun TradeScreen(state: AppUiState, dispatch: (AppIntent) -> Unit) {
         }
 
         HorizontalDivider(color = TradingSurface, thickness = 3.dp)
-        OpenOrdersSection(state = state, dispatch = dispatch)
+        OpenOrdersSection(
+            openOrders = state.openOrders,
+            side = state.selectedSide,
+            wallet = state.wallet,
+            dispatch = dispatch,
+        )
     }
 
     state.modifyOrderId?.let { orderId ->
         state.openOrders.find { it.localOrderId == orderId }?.let { order ->
             ModifyOrderBottomSheet(
-                state = state,
                 order = order,
+                currentPrice = state.latestPrice?.price,
+                priceInput = state.modifyPriceInput,
+                quantityInput = state.modifyQuantityInput,
+                totalInput = state.modifyTotalInput,
+                submitting = state.modifySubmitting,
+                error = state.modifyError,
+                wallet = state.wallet,
                 dispatch = dispatch,
             )
         }
     }
 }
 
-@Composable
-private fun BuySellToggle(
-    selectedSide: OrderSide,
-    onSideSelected: (OrderSide) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(TradingSurface),
-    ) {
-        OrderSide.entries.forEach { side ->
-            val isSelected = selectedSide == side
-            val backgroundColor = when {
-                isSelected && side == OrderSide.BUY -> BuyGreen
-                isSelected && side == OrderSide.SELL -> SellRed
-                else -> Color.Transparent
-            }
-            val textColor = if (isSelected) Color.White else SecondaryText
-
-            TextButton(
-                onClick = { onSideSelected(side) },
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(backgroundColor),
-            ) {
-                Text(
-                    text = side.name.lowercase().replaceFirstChar { it.uppercase() },
-                    color = textColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AmountInput(
-    state: AppUiState,
-    onAmountChanged: (String) -> Unit,
-) {
-    val isBuy = state.selectedSide == OrderSide.BUY
-    val isLimit = state.selectedOrderType == OrderType.LIMIT
-    val label = when {
-        isLimit -> "Amount"
-        isBuy -> "Total"
-        else -> "Amount"
-    }
-    val currency = when {
-        isLimit -> "BTC"
-        isBuy -> "USD"
-        else -> "BTC"
-    }
-
-    OutlinedTextField(
-        value = state.amountInput,
-        onValueChange = onAmountChanged,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(label) },
-        trailingIcon = {
-            Text(
-                text = currency,
-                color = SecondaryText,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(end = 12.dp),
-            )
-        },
-        isError = state.inputError != null,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        shape = RoundedCornerShape(8.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            unfocusedContainerColor = TradingSurface,
-            focusedContainerColor = TradingSurface,
-            unfocusedBorderColor = Color.Transparent,
-            focusedBorderColor = AccentYellow,
-        ),
-    )
-}
-
-@Composable
-private fun PriceInput(
-    state: AppUiState,
-    onPriceChanged: (String) -> Unit,
-) {
-    OutlinedTextField(
-        value = state.priceInput,
-        onValueChange = onPriceChanged,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("Price") },
-        trailingIcon = {
-            Text(
-                text = "USD",
-                color = SecondaryText,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(end = 12.dp),
-            )
-        },
-        isError = state.priceInputError != null,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        shape = RoundedCornerShape(8.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            unfocusedContainerColor = TradingSurface,
-            focusedContainerColor = TradingSurface,
-            unfocusedBorderColor = Color.Transparent,
-            focusedBorderColor = AccentYellow,
-        ),
-    )
-}
-
-@Composable
-private fun TotalInput(
-    state: AppUiState,
-    onTotalChanged: (String) -> Unit,
-) {
-    OutlinedTextField(
-        value = state.totalInput,
-        onValueChange = onTotalChanged,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("Total") },
-        trailingIcon = {
-            Text(
-                text = "USD",
-                color = SecondaryText,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(end = 12.dp),
-            )
-        },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        shape = RoundedCornerShape(8.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            unfocusedContainerColor = TradingSurface,
-            focusedContainerColor = TradingSurface,
-            unfocusedBorderColor = Color.Transparent,
-            focusedBorderColor = AccentYellow,
-        ),
-    )
-}
-
-@Composable
-private fun PercentageButtons(
-    onPresetSelected: (AmountPreset) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        AmountPreset.entries
-            .filter { it != AmountPreset.THREE_QUARTERS }
-            .forEach { preset ->
-                val label = if (preset == AmountPreset.MAX) {
-                    "Max"
-                } else {
-                    "${preset.numerator * 100 / preset.denominator}%"
-                }
-                TextButton(
-                    onClick = { onPresetSelected(preset) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(TradingSurface),
-                ) {
-                    Text(
-                        text = label,
-                        color = SecondaryText,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-    }
-}
-
-@Composable
-private fun AvailableBalance(state: AppUiState) {
-    val isBuy = state.selectedSide == OrderSide.BUY
-    val balance = if (isBuy) {
-        state.wallet?.usdBalance?.let { TradeMath.displayUsdAmount(it) } ?: "—"
-    } else {
-        state.wallet?.btcBalance?.let { "${TradeMath.displayBtc(it)} BTC" } ?: "—"
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = "Available",
-            color = SecondaryText,
-            fontSize = 14.sp,
-        )
-        Text(
-            text = balance,
-            color = Color.White,
-            fontSize = 14.sp,
-        )
-    }
-}
-
-@Composable
-private fun TradeActionButton(
-    state: AppUiState,
-    onSubmit: () -> Unit,
-) {
-    val isBuy = state.selectedSide == OrderSide.BUY
-    val buttonColor = if (isBuy) BuyGreen else SellRed
-    val buttonText = when {
-        state.submitting -> "Submitting…"
-        isBuy -> "Buy BTC"
-        else -> "Sell BTC"
-    }
-
-    Button(
-        onClick = onSubmit,
-        enabled = state.canSubmitOrder,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp),
-        shape = RoundedCornerShape(8.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = buttonColor,
-            disabledContainerColor = buttonColor.copy(alpha = 0.4f),
-        ),
-    ) {
-        Text(
-            text = buttonText,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
-        )
-    }
-}
-
 private const val TRADE_ORDER_BOOK_DEPTH = 10
-
-@Composable
-private fun OpenOrdersSection(state: AppUiState, dispatch: (AppIntent) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text(
-                    text = "Open Orders (${state.openOrders.size})",
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-                Box(
-                    modifier = Modifier
-                        .width(120.dp)
-                        .height(3.dp)
-                        .background(AccentYellow),
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            if (state.openOrders.isNotEmpty()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    TextButton(
-                        onClick = { dispatch(AppIntent.CancelAllLimitOrders) },
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(TradingSurface),
-                    ) {
-                        Text(
-                            text = "Cancel all",
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-            }
-        }
-        if (state.openOrders.isEmpty()) {
-            EmptyState(state = state)
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                state.openOrders.forEach { order ->
-                    LimitOrderCard(
-                        order = order,
-                        onModify = { dispatch(AppIntent.ModifyLimitOrder(order.localOrderId)) },
-                        onCancel = { dispatch(AppIntent.CancelLimitOrder(order.localOrderId)) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyState(state: AppUiState) {
-    val isBuy = state.selectedSide == OrderSide.BUY
-    val balance = state.wallet?.let { wallet ->
-        if (isBuy) wallet.usdBalance else wallet.btcBalance
-    }
-    val isZeroBalance = balance == null || balance.isZero()
-    val displayBalance = balance?.let {
-        if (isBuy) TradeMath.displayUsdAmount(it) else "${TradeMath.displayBtc(it)} BTC"
-    } ?: if (isBuy) "\$0.00" else "0.00000000 BTC"
-
-    if (isZeroBalance) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "Available Funds: $displayBalance",
-                color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Transfer funds to your Spot wallet to trade",
-                color = SecondaryText,
-                fontSize = 14.sp,
-            )
-        }
-    }
-}

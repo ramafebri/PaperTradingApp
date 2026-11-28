@@ -69,7 +69,10 @@ fun HistoryScreen(state: AppUiState, dispatch: (AppIntent) -> Unit) {
     }
 
     HistoryContent(
-        state = state,
+        ledger = state.ledger,
+        ledgerError = state.ledgerError,
+        ledgerLoading = state.ledgerLoading,
+        hasMore = state.ledgerNextBeforeId != null,
         filter = filter,
         listState = listState,
         dispatch = dispatch,
@@ -95,13 +98,16 @@ private fun shouldLoadMoreLedger(index: Int?, state: AppUiState): Boolean {
 
 @Composable
 private fun HistoryContent(
-    state: AppUiState,
+    ledger: List<Trade>,
+    ledgerError: String?,
+    ledgerLoading: Boolean,
+    hasMore: Boolean,
     filter: LedgerFilter,
     listState: LazyListState,
     dispatch: (AppIntent) -> Unit,
     onShowFilter: () -> Unit,
 ) {
-    val visibleTrades = state.ledger.filter { filter.matches(it) }
+    val visibleTrades = ledger.filter { filter.matches(it) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -111,8 +117,8 @@ private fun HistoryContent(
         item {
             HistoryHeader(filter = filter, onShowFilter = onShowFilter)
         }
-        state.ledgerError?.let { item { StatusBanner(it, SellRed) } }
-        if (visibleTrades.isEmpty() && !state.ledgerLoading) {
+        ledgerError?.let { item { StatusBanner(it, SellRed) } }
+        if (visibleTrades.isEmpty() && !ledgerLoading) {
             item { Text(if (filter == LedgerFilter.ALL) "No trades yet" else "No ${filter.name} trades") }
         }
         items(visibleTrades, key = { it.ledgerId }) { trade ->
@@ -127,10 +133,10 @@ private fun HistoryContent(
                 Text(formatTradeTimestamp(trade.recordedAt), color = MaterialTheme.colorScheme.secondary)
             }
         }
-        if (state.ledgerNextBeforeId != null) {
+        if (hasMore) {
             item {
                 TextButton(onClick = { dispatch(AppIntent.LoadMoreLedger) }) {
-                    Text(if (state.ledgerLoading) "Loading…" else "Load more")
+                    Text(if (ledgerLoading) "Loading…" else "Load more")
                 }
             }
         }

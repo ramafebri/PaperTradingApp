@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +44,6 @@ import kotlinx.datetime.toLocalDateTime
 import org.trading.project.domain.math.TradeMath
 import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.EquitySeries
-import org.trading.project.session.AppUiState
 import org.trading.project.ui.shared.StatusBanner
 import org.trading.project.ui.shared.TradingCard
 import org.trading.project.ui.shared.rememberClampedAxisLabel
@@ -55,16 +55,16 @@ private val CHART_HEIGHT = 220.dp
 private const val INTRADAY_LABEL_SPAN_MS = 24L * 60 * 60 * 1000
 private val LIVE_POINT_INTERVAL = 5.seconds
 
+@Immutable
 private data class LiveEquityPoint(val atEpochMs: Long, val totalEquity: Decimal)
 
 @Composable
-fun TotalEquityCard(state: AppUiState) {
-    val series = state.equitySeries
-    val livePoint = rememberLiveEquityPoint(state.portfolio?.totalValue)
+fun TotalEquityCard(series: EquitySeries, currentTotal: Decimal?) {
+    val livePoint = rememberLiveEquityPoint(currentTotal)
     val pointCount = series.points.size + if (livePoint != null) 1 else 0
     TradingCard(modifier = Modifier.fillMaxWidth()) {
         Text("Total Equity", color = SecondaryText)
-        Text(totalEquityText(state), style = MaterialTheme.typography.titleLarge, color = totalEquityColor(state))
+        Text(totalEquityText(currentTotal), style = MaterialTheme.typography.titleLarge, color = totalEquityColor(series, currentTotal))
         if (pointCount < 2) {
             StatusBanner("Equity history builds up as the app records daily points")
         } else {
@@ -73,22 +73,20 @@ fun TotalEquityCard(state: AppUiState) {
     }
 }
 
-private fun totalEquityText(state: AppUiState): String {
-    val currentTotal = state.portfolio?.totalValue ?: state.wallet?.totalUsd ?: return "—"
-    return TradeMath.displayUsdAmount(currentTotal)
-}
+private fun totalEquityText(currentTotal: Decimal?): String =
+    currentTotal?.let(TradeMath::displayUsdAmount) ?: "—"
 
 @Composable
-private fun totalEquityColor(state: AppUiState) = when (yearToDateChange(state)?.isNegative()) {
+private fun totalEquityColor(series: EquitySeries, currentTotal: Decimal?) = when (yearToDateChange(series, currentTotal)?.isNegative()) {
     true -> SellRed
     false -> BuyGreen
     null -> MaterialTheme.colorScheme.onSurface
 }
 
-private fun yearToDateChange(state: AppUiState): Decimal? {
-    val currentTotal = state.portfolio?.totalValue ?: state.wallet?.totalUsd ?: return null
-    val baseline = state.equitySeries.points.firstOrNull()?.totalEquity ?: return null
-    return currentTotal - baseline
+private fun yearToDateChange(series: EquitySeries, currentTotal: Decimal?): Decimal? {
+    val current = currentTotal ?: return null
+    val baseline = series.points.firstOrNull()?.totalEquity ?: return null
+    return current - baseline
 }
 
 /**
