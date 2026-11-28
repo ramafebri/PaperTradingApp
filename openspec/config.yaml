@@ -17,6 +17,7 @@ context: |
   - No wallet-reset feature
   - Trading requires fresh live WebSocket price; cached/stale prices must never authorize orders
   - When live pricing unavailable: retain cached charts/balances/history, mark stale, disable trading
+  - Portfolio valuation is one derived status (live/stale/cash-only/unavailable); a stale quote is shown with an as-of marker but never authorizes orders, and a zero-BTC wallet values exactly at its total USD balance
 
   Engineering conventions:
   - Networking: Ktor Client (core, okhttp, websockets) + kotlinx.serialization
