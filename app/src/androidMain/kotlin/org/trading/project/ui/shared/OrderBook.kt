@@ -7,24 +7,32 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Locale
 import org.trading.project.domain.math.TradeMath
 import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.OrderBook
+import org.trading.project.domain.model.OrderBookLevel
 import org.trading.project.domain.model.OrderBookState
 import org.trading.project.ui.theme.BuyGreen
 import org.trading.project.ui.theme.SecondaryText
 import org.trading.project.ui.theme.SellRed
+
+private const val QUANTITY_COLUMN_WEIGHT = 0.27f
+private const val PRICE_COLUMN_WEIGHT = 0.23f
+private val QUANTITY_STYLE = TextStyle(fontSize = 11.sp, fontFeatureSettings = "tnum")
+private val PRICE_STYLE = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum")
+private val HEADER_STYLE = TextStyle(fontSize = 10.sp, fontFeatureSettings = "tnum")
 
 @Composable
 fun OrderBookPanel(
@@ -78,13 +86,13 @@ private fun StackedHeader() {
         Text(
             text = "Price\n(USD)",
             color = SecondaryText,
-            fontSize = 12.sp,
+            style = PRICE_STYLE,
             lineHeight = 16.sp,
         )
         Text(
             text = "Amount\n(BTC)",
             color = SecondaryText,
-            fontSize = 12.sp,
+            style = PRICE_STYLE,
             lineHeight = 16.sp,
             textAlign = TextAlign.End,
         )
@@ -94,20 +102,24 @@ private fun StackedHeader() {
 @Composable
 private fun SideBySideHeader() {
     Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "Bid(USD)",
-            color = SecondaryText,
-            fontSize = 12.sp,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = "Ask(USD)",
-            color = SecondaryText,
-            fontSize = 12.sp,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
+        HeaderLabel("Amount (BTC)", TextAlign.Start, Modifier.weight(QUANTITY_COLUMN_WEIGHT))
+        HeaderLabel("Bid (USD)", TextAlign.Start, Modifier.weight(PRICE_COLUMN_WEIGHT))
+        HeaderLabel("Ask (USD)", TextAlign.Start, Modifier.weight(PRICE_COLUMN_WEIGHT))
+        HeaderLabel("Amount (BTC)", TextAlign.End, Modifier.weight(QUANTITY_COLUMN_WEIGHT))
     }
+}
+
+@Composable
+private fun HeaderLabel(text: String, textAlign: TextAlign, modifier: Modifier) {
+    Text(
+        text = text,
+        color = SecondaryText,
+        style = HEADER_STYLE,
+        textAlign = textAlign,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -115,25 +127,12 @@ private fun OrderBookLoading(depth: Int, sideBySide: Boolean) {
     if (sideBySide) {
         Column(modifier = Modifier.fillMaxWidth()) {
             repeat(depth) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "—",
-                        color = BuyGreen,
-                        fontSize = 13.sp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(vertical = 2.dp),
-                    )
-                    Text(
-                        text = "—",
-                        color = SellRed,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(vertical = 2.dp),
-                    )
-                }
+                SideBySideLevelRow(
+                    bidQuantity = "",
+                    bidPrice = "—",
+                    askPrice = "—",
+                    askQuantity = "",
+                )
             }
         }
     } else {
@@ -175,16 +174,16 @@ private fun OrderBookContent(
     midPriceColor: Color,
     depth: Int,
 ) {
-    val displayAsks = orderBook.asks.take(depth).reversed()
-    val displayBids = orderBook.bids.take(depth)
+    val displayAsks = availableLevels(orderBook.asks).take(depth).reversed()
+    val displayBids = availableLevels(orderBook.bids).take(depth)
 
     if (displayAsks.isEmpty()) {
         OrderBookRow(price = "—", amount = "—", color = SellRed)
     } else {
         displayAsks.forEach { level ->
             OrderBookRow(
-                price = formatPrice(level.price),
-                amount = formatAmount(level.quantity),
+                price = TradeMath.displayUsdAmount(level.price),
+                amount = TradeMath.displayBtcAmount(level.quantity),
                 color = SellRed,
             )
         }
@@ -199,15 +198,6 @@ private fun OrderBookContent(
         modifier = Modifier.fillMaxWidth(),
         textAlign = TextAlign.Center,
     )
-    currentPrice?.let {
-        Text(
-            text = "≈ ${TradeMath.displayUsdAmount(it)}",
-            color = SecondaryText,
-            fontSize = 12.sp,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-        )
-    }
     Spacer(modifier = Modifier.height(4.dp))
 
     if (displayBids.isEmpty()) {
@@ -215,8 +205,8 @@ private fun OrderBookContent(
     } else {
         displayBids.forEach { level ->
             OrderBookRow(
-                price = formatPrice(level.price),
-                amount = formatAmount(level.quantity),
+                price = TradeMath.displayUsdAmount(level.price),
+                amount = TradeMath.displayBtcAmount(level.quantity),
                 color = BuyGreen,
             )
         }
@@ -228,47 +218,89 @@ private fun SideBySideOrderBookContent(
     orderBook: OrderBook,
     depth: Int,
 ) {
-    val displayBids = orderBook.bids.take(depth)
-    val displayAsks = orderBook.asks.take(depth)
+    val displayBids = availableLevels(orderBook.bids).take(depth)
+    val displayAsks = availableLevels(orderBook.asks).take(depth)
 
     Column(modifier = Modifier.fillMaxWidth()) {
+        // Always render `depth` rows so a thin or empty side cannot change the panel height.
         repeat(depth) { index ->
-            Row(modifier = Modifier.fillMaxWidth()) {
-                val bid = displayBids.getOrNull(index)
-                Text(
-                    text = bid?.let { formatPrice(it.price) } ?: "",
-                    color = BuyGreen,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(vertical = 2.dp),
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                val ask = displayAsks.getOrNull(index)
-                Text(
-                    text = ask?.let { formatPrice(it.price) } ?: "",
-                    color = SellRed,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(vertical = 2.dp),
-                )
-            }
+            val bid = displayBids.getOrNull(index)
+            val ask = displayAsks.getOrNull(index)
+            SideBySideLevelRow(
+                bidQuantity = bid?.let { TradeMath.displayBtcAmount(it.quantity) }.orEmpty(),
+                bidPrice = bid?.let { TradeMath.displayUsdAmount(it.price) }.orEmpty(),
+                askPrice = ask?.let { TradeMath.displayUsdAmount(it.price) }.orEmpty(),
+                askQuantity = ask?.let { TradeMath.displayBtcAmount(it.quantity) }.orEmpty(),
+            )
         }
     }
 }
 
-private fun formatPrice(price: Decimal): String {
-    return price.toPlainString().toDoubleOrNull()?.let {
-        String.format(Locale.US, "%,.2f", it)
-    } ?: price.toPlainString()
+/** Drops any level without resting size, which a stale diff could leave behind. */
+private fun availableLevels(levels: List<OrderBookLevel>): List<OrderBookLevel> =
+    levels.filter { it.quantity.isPositive() }
+
+@Composable
+private fun SideBySideLevelRow(
+    bidQuantity: String,
+    bidPrice: String,
+    askPrice: String,
+    askQuantity: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 1.dp),
+    ) {
+        LevelText(
+            text = bidQuantity,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+            style = QUANTITY_STYLE,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.weight(QUANTITY_COLUMN_WEIGHT),
+        )
+        LevelText(
+            text = bidPrice,
+            color = BuyGreen,
+            style = PRICE_STYLE,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.weight(PRICE_COLUMN_WEIGHT),
+        )
+        LevelText(
+            text = askPrice,
+            color = SellRed,
+            style = PRICE_STYLE,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.weight(PRICE_COLUMN_WEIGHT),
+        )
+        LevelText(
+            text = askQuantity,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+            style = QUANTITY_STYLE,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(QUANTITY_COLUMN_WEIGHT),
+        )
+    }
 }
 
-private fun formatAmount(amount: Decimal): String {
-    return amount.toPlainString().toDoubleOrNull()?.let {
-        String.format(Locale.US, "%.5f", it)
-    } ?: amount.toPlainString()
+@Composable
+private fun LevelText(
+    text: String,
+    color: Color,
+    style: TextStyle,
+    textAlign: TextAlign,
+    modifier: Modifier,
+) {
+    Text(
+        text = text,
+        color = color,
+        style = style,
+        textAlign = textAlign,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -290,7 +322,7 @@ private fun OrderBookRow(
         )
         Text(
             text = amount,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 13.sp,
         )
     }

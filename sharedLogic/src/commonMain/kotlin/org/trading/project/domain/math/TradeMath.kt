@@ -68,6 +68,20 @@ object TradeMath {
         return if (value.isPositive()) "+$amount" else amount
     }
 
+    /**
+     * Read-only BTC quantity: at most eight decimals, trailing zeros trimmed, no grouping.
+     * Like the other display helpers this rounds a copy; the stored value is untouched.
+     */
+    fun displayBtcAmount(value: Decimal): String {
+        val plain = value.roundedForDisplay(BTC_DISPLAY_DECIMALS).toPlainString()
+        val negative = plain.startsWith("-")
+        val unsigned = plain.removePrefix("-")
+        val whole = unsigned.substringBefore('.').trimStart('0').ifEmpty { "0" }
+        val fraction = unsigned.substringAfter('.', "").trimEnd('0')
+        val body = if (fraction.isEmpty()) whole else "$whole.$fraction"
+        return if (negative) "-$body" else body
+    }
+
     private fun parsePositive(input: String, pattern: Regex): Decimal? {
         if (!pattern.matches(input)) return null
         return Decimal.parse(input).takeIf { it.isPositive() }
@@ -81,6 +95,7 @@ object TradeMath {
 
     private operator fun Decimal.div(other: Decimal): Decimal = divide34(this, other)
     private const val USD_GROUP_DIGITS = 3
+    private const val BTC_DISPLAY_DECIMALS = 8
     private val USD_AMOUNT_PATTERN = Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,2})?")
     private val BTC_AMOUNT_PATTERN = Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,8})?")
     private val USD_INPUT_PATTERN = Regex("[0-9]*(?:\\.[0-9]{0,2})?")

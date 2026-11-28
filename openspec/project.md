@@ -24,6 +24,8 @@ Networking uses Ktor Client for HTTP and WebSocket with kotlinx.serialization fo
 - Display-only 24-hour statistics: `GET https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT`, refreshed on launch, foregrounding, and every 60 seconds while foregrounded. Its freshness is independent of execution pricing and never gates trading.
 - WebSocket endpoint: `wss://data-stream.binance.vision/ws/btcusdt@kline_1m`.
 - Support chart intervals `1m`, `15m`, `1h`, and `1d`; default to `1m`.
+- The chart shows base-asset volume per candle (BTC) in a pane directly below the price pane and above the date axis. Volume is display-only and never feeds execution logic.
+- The order book shows the resting quantity per level in BTC next to the USD price on both sides, on the Market screen and the Trade screen.
 - Launch directly into one local wallet with an initial balance of 10,000 USD and 0 BTC. No authentication or user accounts.
 - Market orders only, entered as a USD amount with 25%, 50%, and Max presets. Zero fees and zero slippage. Max sell is the largest whole-cent USD amount within the BTC balance's live value and may leave residual BTC dust.
 - Include average entry price and unrealized/realized PnL in addition to balances, total portfolio value, and trade history.

@@ -62,7 +62,7 @@ internal fun previewCandles(count: Int = 40, startPrice: Int = 94_000): List<Can
             high = previewUsd(maxOf(open, close) + 120 + index % 40),
             low = previewUsd(minOf(open, close) - 130 - index % 35),
             close = previewUsd(close),
-            volume = previewUsd(12 + index % 7),
+            volume = if (index % 11 == 5) Decimal.ZERO else Decimal.fromLong(4L + (index * 17) % 60),
         )
     }
 

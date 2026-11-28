@@ -14,6 +14,15 @@ private fun MarketScreenReadyPreview() {
     }
 }
 
+/** Narrow phone: the four order-book columns must still fit without wrapping. */
+@Preview(name = "Market narrow", widthDp = 360, heightDp = 800, showBackground = true)
+@Composable
+private fun MarketScreenNarrowPreview() {
+    PreviewScreen {
+        MarketScreen(state = previewState(), dispatch = {}, onTrade = {})
+    }
+}
+
 @Preview(name = "Market loading", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 private fun MarketScreenLoadingPreview() {

@@ -72,6 +72,22 @@ class TradeMathTest {
         assertEquals("\$0.00", TradeMath.displaySignedUsdAmount(Decimal.ZERO))
     }
 
+    @Test
+    fun btcAmountKeepsEightDecimalsAndTrimsTrailingZeros() {
+        assertEquals("3.515511", TradeMath.displayBtcAmount(Decimal.parse("3.515511")))
+        assertEquals("0.08889", TradeMath.displayBtcAmount(Decimal.parse("0.08889000")))
+        assertEquals("0.00000001", TradeMath.displayBtcAmount(Decimal.parse("0.00000001")))
+        assertEquals("1234.5", TradeMath.displayBtcAmount(Decimal.parse("1234.5")))
+        assertEquals("0", TradeMath.displayBtcAmount(Decimal.ZERO))
+    }
+
+    @Test
+    fun btcAmountRoundsForDisplayWithoutMutatingStoredValue() {
+        val value = Decimal.parse("0.123456789")
+        assertEquals("0.12345679", TradeMath.displayBtcAmount(value))
+        assertEquals("0.123456789", value.toPlainString())
+    }
+
     private fun wallet(btc: String, usd: String = "10000") = Wallet(
         usdBalance = Decimal.parse(usd),
         btcBalance = Decimal.parse(btc),
