@@ -12,6 +12,7 @@ import org.trading.project.domain.model.PriceAvailability
 import org.trading.project.domain.model.PriceSnapshot
 import org.trading.project.domain.model.TickerStatistics
 import org.trading.project.domain.model.Trade
+import org.trading.project.domain.model.TradeTick
 import org.trading.project.domain.model.ValuationQuote
 import org.trading.project.domain.model.Wallet
 import org.trading.project.domain.math.YearToDateStats
@@ -54,6 +55,8 @@ data class AppUiState(
     val withdrawAmountInput: String = "",
     val withdrawSubmitting: Boolean = false,
     val orderBookState: OrderBookState = OrderBookState.Loading,
+    val recentTrades: List<TradeTick> = emptyList(),
+    val tradesConnected: Boolean = false,
     val openOrders: List<LimitOrder> = emptyList(),
     val insufficientBalance: Boolean = false,
     val modifyOrderId: String? = null,
@@ -95,4 +98,9 @@ data class AppUiState(
             val amount = TradeMath.parseAmount(withdrawAmountInput) ?: return false
             return amount <= balance
         }
+
+    companion object {
+        /** Prints kept for the Market screen tape; matches the order-book depth so both tabs match height. */
+        const val TRADE_TAPE_LIMIT = 20
+    }
 }

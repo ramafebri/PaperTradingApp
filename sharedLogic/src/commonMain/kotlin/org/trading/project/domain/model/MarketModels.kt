@@ -42,14 +42,31 @@ data class PriceSnapshot(
     val candle: Candle,
 )
 
+/**
+ * One aggregate print: every fill of a single taker order at one price. [quantity] is base BTC and
+ * [isBuyerMaker] is the exchange's flag for the aggressor, which the tape renders as the side.
+ */
 data class TradeTick(
     val price: Decimal,
+    val quantity: Decimal,
     val eventAt: Instant,
     val receivedAt: Instant,
     val freshnessMark: TimeMark,
     val sessionId: Long,
     val tradeId: Long,
-)
+    val isBuyerMaker: Boolean,
+) {
+    init {
+        require(quantity.isPositive()) { "Trade quantity must be positive" }
+    }
+
+    /** Quote amount of the print, computed once because the tape prints it for every row. */
+    val quoteAmount: Decimal = price * quantity
+
+    /** A buyer-maker print means a seller crossed the spread, so the taker is the seller. */
+    val takerSide: OrderSide
+        get() = if (isBuyerMaker) OrderSide.SELL else OrderSide.BUY
+}
 
 /**
  * Rolling 24-hour ticker figures. [baseVolume] is quoted in BTC, [quoteVolume] in USD;

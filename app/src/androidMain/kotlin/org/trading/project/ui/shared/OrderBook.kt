@@ -28,12 +28,6 @@ import org.trading.project.ui.theme.BuyGreen
 import org.trading.project.ui.theme.SecondaryText
 import org.trading.project.ui.theme.SellRed
 
-private const val QUANTITY_COLUMN_WEIGHT = 0.27f
-private const val PRICE_COLUMN_WEIGHT = 0.23f
-private val QUANTITY_STYLE = TextStyle(fontSize = 11.sp, fontFeatureSettings = "tnum")
-private val PRICE_STYLE = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum")
-private val HEADER_STYLE = TextStyle(fontSize = 10.sp, fontFeatureSettings = "tnum")
-
 @Composable
 fun OrderBookPanel(
     orderBookState: OrderBookState,

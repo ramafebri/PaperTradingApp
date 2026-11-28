@@ -137,6 +137,14 @@ internal class SessionTestHarness(
         tradeFeed.emit(TradeUpdate.Tick(tradeTick(price, sessionId, tradeId, mark)))
     }
 
+    suspend fun emitTradeConnected(sessionId: Long = 1L) {
+        tradeFeed.emit(TradeUpdate.Connected(sessionId))
+    }
+
+    suspend fun emitTradeDisconnected() {
+        tradeFeed.emit(TradeUpdate.Disconnected)
+    }
+
     suspend fun emitOrderBook(update: org.trading.project.domain.port.OrderBookUpdate) {
         orderBookSource.emit(update)
     }

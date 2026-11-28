@@ -34,6 +34,7 @@ import org.trading.project.domain.model.Portfolio
 import org.trading.project.domain.model.PriceSnapshot
 import org.trading.project.domain.model.TickerStatistics
 import org.trading.project.domain.model.Trade
+import org.trading.project.domain.model.TradeTick
 import org.trading.project.domain.model.Valuation
 import org.trading.project.domain.model.ValuationQuote
 import org.trading.project.domain.model.Wallet
@@ -224,6 +225,22 @@ internal fun previewTrades(): List<Trade> = listOf(
     ),
 )
 
+/** Newest-first prints for the tape preview and the default preview state. */
+internal fun previewTradeTicks(count: Int = 20): List<TradeTick> = (0 until count).map { index ->
+    val price = 95_200 - (index * 7) % 40
+    val quantity = Decimal.parse("0.00${(index % 9) + 1}${(index * 7) % 10}")
+    TradeTick(
+        price = previewUsd(price),
+        quantity = quantity,
+        eventAt = Instant.fromEpochMilliseconds(PREVIEW_EPOCH_MILLIS - index * 1_300L),
+        receivedAt = Instant.fromEpochMilliseconds(PREVIEW_EPOCH_MILLIS - index * 1_300L),
+        freshnessMark = TimeSource.Monotonic.markNow(),
+        sessionId = 1,
+        tradeId = (count - index).toLong(),
+        isBuyerMaker = index % 3 == 1,
+    )
+}
+
 internal fun previewYtdStats(): YearToDateStats = YearToDateStats(
     totalOrders = 24,
     totalVolumeUsd = Decimal.parse("58240.00"),
@@ -261,6 +278,8 @@ internal fun previewState(): AppUiState = AppUiState(
     equitySeries = previewEquitySeries(),
     ytdStats = previewYtdStats(),
     orderBookState = OrderBookState.Ready(previewOrderBook()),
+    recentTrades = previewTradeTicks(),
+    tradesConnected = true,
 )
 
 /** Hosts a screen preview on the app's dark theme and background. */

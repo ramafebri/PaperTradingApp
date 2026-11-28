@@ -191,11 +191,13 @@ class LimitOrderManagerTest {
 
     private fun tick(price: String, stale: Boolean = false): TradeTick = TradeTick(
         price = Decimal.parse(price),
+        quantity = Decimal.parse("0.00100000"),
         eventAt = now,
         receivedAt = now,
         freshnessMark = if (stale) staleMark() else TimeSource.Monotonic.markNow(),
         sessionId = 1L,
         tradeId = 1L,
+        isBuyerMaker = false,
     )
 
     private fun staleMark(): TimeMark {

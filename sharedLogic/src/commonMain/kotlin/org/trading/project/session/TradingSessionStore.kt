@@ -362,21 +362,32 @@ class TradingSessionStore(
     private fun startTradeStream() {
         tradeJob = scope.launch {
             tradePrices.collect { update ->
-                if (update is TradeUpdate.Tick) acceptTradeTick(update.tick)
+                when (update) {
+                    is TradeUpdate.Connected -> mutableState.update { it.copy(tradesConnected = true) }
+                    TradeUpdate.Disconnected -> mutableState.update {
+                        it.copy(tradesConnected = false, recentTrades = emptyList())
+                    }
+                    is TradeUpdate.Tick -> acceptTradeTick(update.tick)
+                }
             }
         }
     }
 
     private fun acceptTradeTick(tick: TradeTick) {
-        lastKlineSnapshot?.let { kline ->
-            val refined = kline.copy(
-                price = tick.price,
-                receivedAt = tick.receivedAt,
-                freshnessMark = tick.freshnessMark,
+        val refined = lastKlineSnapshot?.copy(
+            price = tick.price,
+            receivedAt = tick.receivedAt,
+            freshnessMark = tick.freshnessMark,
+        )
+        update { state ->
+            val withPrint = state.copy(
+                recentTrades = listOf(tick) + state.recentTrades.take(AppUiState.TRADE_TAPE_LIMIT - 1),
             )
-            val fresh = refined.freshnessMark.elapsedNow() <= ExecutionEligibility.FRESHNESS_THRESHOLD
-            update {
-                it.copy(
+            if (refined == null) {
+                withPrint
+            } else {
+                val fresh = refined.freshnessMark.elapsedNow() <= ExecutionEligibility.FRESHNESS_THRESHOLD
+                withPrint.copy(
                     livePrice = refined.takeIf { fresh },
                     displayQuote = ValuationQuote(refined.price, refined.receivedAt),
                 )

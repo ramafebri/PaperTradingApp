@@ -10,20 +10,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.trading.project.domain.math.TradeMath
@@ -35,6 +41,7 @@ import org.trading.project.session.AppIntent
 import org.trading.project.session.AppUiState
 import org.trading.project.ui.shared.MetricRow
 import org.trading.project.ui.shared.OrderBookPanel
+import org.trading.project.ui.shared.TradeTapePanel
 import org.trading.project.ui.theme.BuyGreen
 import org.trading.project.ui.theme.SecondaryText
 import org.trading.project.ui.theme.SellRed
@@ -45,9 +52,15 @@ private const val NO_VALUE = "—"
 /** Below this content width the 24h figures move under the price instead of beside it. */
 private val STATS_SIDE_BY_SIDE_MIN_WIDTH = 320.dp
 
-/** Narrower than this, a side-by-side header steps the price down so both columns still fit. */
-private val COMFORTABLE_HEADER_WIDTH = 340.dp
-private val TIGHT_PRICE_SIZE = 26.sp
+/** The price shrinks to fit the space left of the stats column, down to this size. */
+private val MIN_PRICE_SIZE = 18.sp
+private val MAX_PRICE_SIZE = 32.sp
+
+/**
+ * Fixed so the stats column cannot claim the whole row: its [MetricRow]s fill their width, and an
+ * unweighted child that fills its width leaves the weighted price column with nothing.
+ */
+private val STATS_COLUMN_WIDTH = 148.dp
 
 @Composable
 fun MarketScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onTrade: (OrderSide) -> Unit) {
@@ -83,15 +96,61 @@ fun MarketScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onTrade: (Ord
             Button(onClick = { onTrade(OrderSide.BUY) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = BuyGreen)) { Text("Buy") }
             Button(onClick = { onTrade(OrderSide.SELL) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = SellRed)) { Text("Sell") }
         }
-        Text("Order Book", style = MaterialTheme.typography.titleMedium)
-        OrderBookPanel(
-            orderBookState = state.orderBookState,
-            currentPrice = state.livePrice?.price,
-            depth = ORDER_BOOK_DEPTH,
-            midPriceColor = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.fillMaxWidth(),
-            sideBySide = true,
+        var panelName by rememberSaveable { mutableStateOf(MarketPanel.ORDER_BOOK.name) }
+        MarketPanelSection(
+            state = state,
+            selectedPanel = MarketPanel.entries.firstOrNull { it.name == panelName } ?: MarketPanel.ORDER_BOOK,
+            onSelectPanel = { panelName = it.name },
         )
+    }
+}
+
+/** The panels a trader can pin under the trade buttons. */
+internal enum class MarketPanel(val label: String) {
+    ORDER_BOOK("Order Book"),
+    TRADES("Trades"),
+}
+
+/**
+ * Tab strip plus the selected panel. Extracted from [MarketScreen] so previews can render either
+ * panel without reaching into the screen's saved selection.
+ */
+@Composable
+internal fun MarketPanelSection(
+    state: AppUiState,
+    selectedPanel: MarketPanel,
+    onSelectPanel: (MarketPanel) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        PrimaryTabRow(
+            selectedTabIndex = selectedPanel.ordinal,
+            containerColor = Color.Transparent,
+            divider = {},
+        ) {
+            MarketPanel.entries.forEach { panel ->
+                Tab(
+                    selected = panel == selectedPanel,
+                    onClick = { onSelectPanel(panel) },
+                    text = { Text(text = panel.label, maxLines = 1) },
+                )
+            }
+        }
+        when (selectedPanel) {
+            MarketPanel.ORDER_BOOK -> OrderBookPanel(
+                orderBookState = state.orderBookState,
+                currentPrice = state.livePrice?.price,
+                depth = ORDER_BOOK_DEPTH,
+                midPriceColor = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.fillMaxWidth(),
+                sideBySide = true,
+            )
+            MarketPanel.TRADES -> TradeTapePanel(
+                trades = state.recentTrades,
+                connected = state.tradesConnected,
+                depth = ORDER_BOOK_DEPTH,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -104,7 +163,6 @@ private fun PriceHeader(
     val changeText = formattedChange(ticker?.changePercent)
     val movementColor = if (stale) SecondaryText else directionColor(ticker?.changePercent)
     val priceColor = if (stale) MaterialTheme.colorScheme.onBackground else movementColor
-    val basePriceStyle = MaterialTheme.typography.headlineLarge
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val sideBySide = maxWidth >= STATS_SIDE_BY_SIDE_MIN_WIDTH
         val summary = PriceSummary(
@@ -112,11 +170,6 @@ private fun PriceHeader(
             changeText = changeText,
             priceColor = priceColor,
             movementColor = movementColor,
-            priceStyle = if (sideBySide && maxWidth < COMFORTABLE_HEADER_WIDTH) {
-                basePriceStyle.copy(fontSize = TIGHT_PRICE_SIZE)
-            } else {
-                basePriceStyle
-            },
         )
         if (!sideBySide) {
             Column(
@@ -136,7 +189,7 @@ private fun PriceHeader(
                 TickerStats(
                     ticker = ticker,
                     stale = stale,
-                    modifier = Modifier.widthIn(min = 132.dp),
+                    modifier = Modifier.width(STATS_COLUMN_WIDTH),
                 )
             }
         }
@@ -148,7 +201,6 @@ private data class PriceSummary(
     val changeText: String,
     val priceColor: Color,
     val movementColor: Color,
-    val priceStyle: TextStyle,
 )
 
 @Composable
@@ -156,9 +208,10 @@ private fun PriceAndChange(summary: PriceSummary, modifier: Modifier = Modifier)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = summary.priceText,
-            style = summary.priceStyle,
+            style = MaterialTheme.typography.headlineLarge,
             color = summary.priceColor,
             maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = MIN_PRICE_SIZE, maxFontSize = MAX_PRICE_SIZE),
         )
         Text(text = summary.changeText, color = summary.movementColor)
     }
@@ -169,11 +222,15 @@ private fun PriceAndChange(summary: PriceSummary, modifier: Modifier = Modifier)
 private fun TickerStats(ticker: TickerStatistics?, stale: Boolean, modifier: Modifier) {
     val style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp)
     val valueColor = if (stale) SecondaryText else MaterialTheme.colorScheme.onBackground
+    val high = ticker?.high?.let(TradeMath::displayUsdAmount) ?: NO_VALUE
+    val low = ticker?.low?.let(TradeMath::displayUsdAmount) ?: NO_VALUE
+    val baseVolume = ticker?.baseVolume?.let(TradeMath::displayGroupedAmount) ?: NO_VALUE
+    val quoteVolume = ticker?.quoteVolume?.let(TradeMath::displayCompactUsd) ?: NO_VALUE
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        MetricRow("24h High", ticker?.high?.let(TradeMath::displayUsdAmount) ?: NO_VALUE, valueColor, style)
-        MetricRow("24h Low", ticker?.low?.let(TradeMath::displayUsdAmount) ?: NO_VALUE, valueColor, style)
-        MetricRow("24h Vol(BTC)", ticker?.baseVolume?.let(TradeMath::displayGroupedAmount) ?: NO_VALUE, valueColor, style)
-        MetricRow("24h Vol(USD)", ticker?.quoteVolume?.let(TradeMath::displayCompactUsd) ?: NO_VALUE, valueColor, style)
+        MetricRow("24h High", high, valueColor, style)
+        MetricRow("24h Low", low, valueColor, style)
+        MetricRow("24h Vol(BTC)", baseVolume, valueColor, style)
+        MetricRow("24h Vol(USD)", quoteVolume, valueColor, style)
     }
 }
 
