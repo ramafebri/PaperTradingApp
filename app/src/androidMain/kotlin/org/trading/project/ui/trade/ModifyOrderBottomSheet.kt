@@ -55,8 +55,6 @@ fun ModifyOrderBottomSheet(
     order: LimitOrder,
     dispatch: (AppIntent) -> Unit,
 ) {
-    val scrollState = rememberScrollState()
-
     ModalBottomSheet(
         onDismissRequest = { dispatch(AppIntent.DismissModifyOrder) },
         sheetState = rememberBottomSheetState(
@@ -65,54 +63,65 @@ fun ModifyOrderBottomSheet(
         ),
         containerColor = TradingSurface,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 10.dp)
-                .imePadding(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            ModifyOrderHeader(onDismiss = { dispatch(AppIntent.DismissModifyOrder) })
-            ModifyOrderSummary(order = order)
+        ModifyOrderSheetContent(state = state, order = order, dispatch = dispatch)
+    }
+}
 
-            InfoRow(label = "Current price", value = state.latestPrice?.price?.let { TradeMath.displayUsdAmount(it) } ?: "—")
-            InfoRow(label = "Price", value = TradeMath.displayUsdAmount(order.limitPrice))
-            InfoRow(label = "Order quantity", value = "${TradeMath.displayBtc(order.quantity)} BTC")
+@Composable
+internal fun ModifyOrderSheetContent(
+    state: AppUiState,
+    order: LimitOrder,
+    dispatch: (AppIntent) -> Unit,
+) {
+    val scrollState = rememberScrollState()
 
-            ModifyInputField(
-                label = "Price (USD)",
-                value = state.modifyPriceInput,
-                onValueChange = { dispatch(AppIntent.ModifyPriceChanged(it)) },
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 10.dp)
+            .imePadding(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        ModifyOrderHeader(onDismiss = { dispatch(AppIntent.DismissModifyOrder) })
+        ModifyOrderSummary(order = order)
+
+        InfoRow(label = "Current price", value = state.latestPrice?.price?.let { TradeMath.displayUsdAmount(it) } ?: "—")
+        InfoRow(label = "Price", value = TradeMath.displayUsdAmount(order.limitPrice))
+        InfoRow(label = "Order quantity", value = "${TradeMath.displayBtc(order.quantity)} BTC")
+
+        ModifyInputField(
+            label = "Price (USD)",
+            value = state.modifyPriceInput,
+            onValueChange = { dispatch(AppIntent.ModifyPriceChanged(it)) },
+        )
+
+        ModifyInputField(
+            label = "Order quantity (BTC)",
+            value = state.modifyQuantityInput,
+            onValueChange = { dispatch(AppIntent.ModifyQuantityChanged(it)) },
+        )
+
+        ModifyAmountPresets(dispatch = dispatch)
+
+        ModifyInputField(
+            label = "Total (USD)",
+            value = state.modifyTotalInput,
+            onValueChange = { dispatch(AppIntent.ModifyTotalChanged(it)) },
+        )
+
+        InfoRow(label = "Available", value = availableBalance(state = state, order = order))
+
+        state.modifyError?.let { error ->
+            Text(
+                text = error,
+                color = SellRed,
+                fontSize = 14.sp,
             )
-
-            ModifyInputField(
-                label = "Order quantity (BTC)",
-                value = state.modifyQuantityInput,
-                onValueChange = { dispatch(AppIntent.ModifyQuantityChanged(it)) },
-            )
-
-            ModifyAmountPresets(dispatch = dispatch)
-
-            ModifyInputField(
-                label = "Total (USD)",
-                value = state.modifyTotalInput,
-                onValueChange = { dispatch(AppIntent.ModifyTotalChanged(it)) },
-            )
-
-            InfoRow(label = "Available", value = availableBalance(state = state, order = order))
-
-            state.modifyError?.let { error ->
-                Text(
-                    text = error,
-                    color = SellRed,
-                    fontSize = 14.sp,
-                )
-            }
-
-            ConfirmModifyButton(state = state, dispatch = dispatch)
         }
+
+        ConfirmModifyButton(state = state, dispatch = dispatch)
     }
 }
 

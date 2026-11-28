@@ -1,8 +1,10 @@
 # Report-only detekt configuration.
 # Existing findings are intentionally left in place; nothing here enables a gate.
-# The overrides below only remove known noise from Compose naming and from
-# test source sets, which are exempt from the project's 500-line file rule,
-# and enable unused-import reporting (inactive by default in detekt 1.23).
+# The overrides below only remove known noise from Compose naming, from test
+# source sets, which are exempt from the project's 500-line file rule, and from
+# Compose preview files, whose sample data and @Preview functions are not
+# reachable from production code. Unused-import reporting is enabled (inactive
+# by default in detekt 1.23).
 
 naming:
   FunctionNaming:
@@ -33,6 +35,7 @@ complexity:
       - '**/androidInstrumentedTest/**'
       - '**/jsTest/**'
       - '**/iosTest/**'
+      - '**/*Preview.kt'
   CyclomaticComplexMethod:
     excludes:
       - '**/commonTest/**'
@@ -41,5 +44,11 @@ complexity:
       - '**/iosTest/**'
 
 style:
+  MagicNumber:
+    excludes:
+      - '**/*Preview.kt'
   UnusedImports:
     active: true
+  UnusedPrivateMember:
+    excludes:
+      - '**/*Preview.kt'

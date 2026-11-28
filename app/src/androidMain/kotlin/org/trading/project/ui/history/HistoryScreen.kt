@@ -49,12 +49,6 @@ import org.trading.project.ui.shared.TradingCard
 import org.trading.project.ui.theme.BuyGreen
 import org.trading.project.ui.theme.SellRed
 
-private enum class LedgerFilter(val label: String) {
-    ALL("All"),
-    BUY("Buy"),
-    SELL("Sell"),
-}
-
 private fun LedgerFilter.matches(trade: Trade): Boolean = this == LedgerFilter.ALL || trade.side.name == name
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -172,25 +166,30 @@ private fun HistoryFilterSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Filter by type", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LedgerFilter.entries.forEach { option ->
-                    FilterChip(
-                        selected = filter == option,
-                        onClick = { onSelect(option) },
-                        label = { Text(option.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = filterChipColor(option),
-                        ),
-                    )
-                }
+        HistoryFilterSheetContent(filter = filter, onSelect = onSelect)
+    }
+}
+
+@Composable
+internal fun HistoryFilterSheetContent(filter: LedgerFilter, onSelect: (LedgerFilter) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Filter by type", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LedgerFilter.entries.forEach { option ->
+                FilterChip(
+                    selected = filter == option,
+                    onClick = { onSelect(option) },
+                    label = { Text(option.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = filterChipColor(option),
+                    ),
+                )
             }
         }
     }
