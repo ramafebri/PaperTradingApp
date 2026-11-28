@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.detekt)
     alias(libs.plugins.googleServices)
+    alias(libs.plugins.firebaseCrashlytics)
     id("org.jetbrains.kotlinx.kover")
 }
 
@@ -147,4 +148,5 @@ dependencies {
     // shorthand, so the BoM and its versionless product go on the source set's configuration.
     add("androidMainImplementation", platform(libs.firebase.bom))
     add("androidMainImplementation", libs.firebase.analytics)
+    add("androidMainImplementation", libs.firebase.crashlytics)
 }
