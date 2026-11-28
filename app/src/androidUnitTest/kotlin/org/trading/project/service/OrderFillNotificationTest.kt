@@ -12,6 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.trading.project.MainActivity
+import org.trading.project.R
 import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.OrderSide
 import org.trading.project.domain.model.Trade
@@ -28,6 +29,8 @@ class OrderFillNotificationTest {
 
         assertEquals(OrderFillNotification.CHANNEL_ID, notification.channelId)
         assertTrue(notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
+        assertEquals(R.drawable.gemini, notification.smallIcon.resId)
+        assertEquals(R.drawable.gemini, notification.getLargeIcon()?.resId)
         assertEquals("Buy limit order filled", title(notification))
         assertEquals("0.1 BTC @ \$50,000.00 · \$5,000.00", text(notification))
         val intent = notification.contentIntent?.let { pendingIntent ->

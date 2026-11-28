@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -148,7 +149,8 @@ class TradeStreamService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.gemini)
+            .setLargeIcon(Icon.createWithResource(this, R.drawable.gemini))
             .setContentTitle(getString(R.string.trade_stream_notification_title))
             .setContentText(getString(R.string.trade_stream_notification_text))
             .setContentIntent(openApp)
