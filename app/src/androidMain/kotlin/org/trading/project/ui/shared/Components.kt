@@ -36,7 +36,7 @@ fun MetricRow(
 ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = SecondaryText, style = style)
-        Text(value, color = color, fontFamily = FontFamily.Monospace, style = style)
+        Text(modifier = Modifier.padding(start = 8.dp), text = value, color = color, fontFamily = FontFamily.Monospace, style = style)
     }
 }
 

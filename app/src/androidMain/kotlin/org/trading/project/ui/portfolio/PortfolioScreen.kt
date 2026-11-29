@@ -52,6 +52,7 @@ fun PortfolioScreen(state: AppUiState, onTopUpClick: () -> Unit, onWithdrawClick
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PortfolioHeader(onTopUpClick = onTopUpClick, onWithdrawClick = onWithdrawClick)
+        Text("Total Equity", color = SecondaryText)
         Text(
             valuationHeadline(valuation),
             style = MaterialTheme.typography.headlineLarge,

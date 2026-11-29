@@ -186,6 +186,12 @@ Portfolio valuation semantics: `AppUiState.portfolio` is derived once by `withDe
   (`10^(floor(log10(maxY))-1)`), not from the visible range, so a 1m or 15m window at BTC prices
   collapses to a single label. Fit the axis with `priceAxisScale`, publish it in the model's
   `ExtraStore`, and pass `VerticalAxis.ItemPlacer.step` plus `SnappedPriceRange`.
+- Do not let an axis label be as wide as it likes. A `Size.Auto` vertical axis takes its widest
+  label's full width, with no clamp to the canvas; once that reaches the chart width,
+  `chart.layerBounds` is empty and `CartesianChartHost` returns before drawing anything at all —
+  no grid, no labels, no line. `EquityChart` formats ticks with `formatEquityAxisLabel` (compact
+  above a million, scientific beyond trillions) and caps the end axis at `END_AXIS_MAX_WIDTH`;
+  keep both so an absurd account value cannot blank the chart.
 - Do not put list indexes on the chart's x axis. `ChartSeries.x` holds candle `openTime` values, and
   every lookup (a volume bar's direction, a date label) reads that x, so it cannot drift when the
   visible window starts past zero. Never index a window-local list with a model x.

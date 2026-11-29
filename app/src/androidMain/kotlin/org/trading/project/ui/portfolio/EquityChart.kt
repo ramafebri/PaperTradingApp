@@ -2,8 +2,6 @@ package org.trading.project.ui.portfolio
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.Scroll
+import com.patrykandpatrick.vico.compose.cartesian.axis.BaseAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineComponent
@@ -31,7 +30,6 @@ import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLa
 import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
 import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
 import com.patrykandpatrick.vico.compose.common.Fill
-import java.util.Locale
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -39,7 +37,6 @@ import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.trading.project.domain.math.PriceAxisScale
-import org.trading.project.domain.math.TradeMath
 import org.trading.project.domain.math.priceAxisScale
 import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.EquitySeries
@@ -53,9 +50,9 @@ import org.trading.project.ui.shared.rememberClampedAxisLabel
 import org.trading.project.ui.shared.rememberPriceStepPlacer
 import org.trading.project.ui.theme.BuyGreen
 import org.trading.project.ui.theme.SecondaryText
-import org.trading.project.ui.theme.SellRed
 
 private val CHART_HEIGHT = 220.dp
+private val END_AXIS_MAX_WIDTH = 72.dp
 private const val INTRADAY_LABEL_SPAN_MS = 24L * 60 * 60 * 1000
 private val LIVE_POINT_INTERVAL = 5.seconds
 
@@ -68,32 +65,12 @@ fun TotalEquityCard(series: EquitySeries, valuation: Valuation?) {
     val livePoint = if (valuation is Valuation.Live) rememberLiveEquityPoint(currentTotal) else null
     val pointCount = series.points.size + if (livePoint != null) 1 else 0
     TradingCard(modifier = Modifier.fillMaxWidth()) {
-        Text("Total Equity", color = SecondaryText)
-        Text(
-            valuationHeadline(valuation),
-            style = MaterialTheme.typography.titleLarge,
-            color = totalEquityColor(series, currentTotal, live = valuation is Valuation.Live),
-        )
         if (pointCount < 2) {
             StatusBanner("Equity history builds up as the app records daily points")
         } else {
             EquityLineChart(series, livePoint, modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT))
         }
     }
-}
-
-@Composable
-private fun totalEquityColor(series: EquitySeries, currentTotal: Decimal?, live: Boolean) = when {
-    !live -> MaterialTheme.colorScheme.onSurface
-    yearToDateChange(series, currentTotal)?.isNegative() == true -> SellRed
-    yearToDateChange(series, currentTotal)?.isNegative() == false -> BuyGreen
-    else -> MaterialTheme.colorScheme.onSurface
-}
-
-private fun yearToDateChange(series: EquitySeries, currentTotal: Decimal?): Decimal? {
-    val current = currentTotal ?: return null
-    val baseline = series.points.firstOrNull()?.totalEquity ?: return null
-    return current - baseline
 }
 
 /**
@@ -146,9 +123,7 @@ private fun EquityLineChart(series: EquitySeries, livePoint: LiveEquityPoint?, m
     }
     val equityFormatter = remember(chartData) {
         val decimals = chartData.scale.decimals
-        CartesianValueFormatter { _, value, _ ->
-            String.format(Locale.US, "\$%,.${decimals}f", value)
-        }
+        CartesianValueFormatter { _, value, _ -> formatEquityAxisLabel(value, decimals) }
     }
     val axisLabelStyle = remember { TextStyle(color = SecondaryText, fontSize = 10.sp) }
     val bottomAxisLabel = rememberClampedAxisLabel(axisLabelStyle)
@@ -178,6 +153,7 @@ private fun EquityLineChart(series: EquitySeries, livePoint: LiveEquityPoint?, m
                 tick = rememberAxisTickComponent(Fill(axisColor)),
                 guideline = rememberAxisGuidelineComponent(Fill(gridColor)),
                 itemPlacer = rememberPriceStepPlacer(),
+                size = BaseAxis.Size.Auto(max = END_AXIS_MAX_WIDTH),
             ),
         ),
         modelProducer = modelProducer,

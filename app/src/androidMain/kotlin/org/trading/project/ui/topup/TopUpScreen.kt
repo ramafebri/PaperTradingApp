@@ -38,7 +38,8 @@ fun TopUpScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onClose: () ->
         OutlinedTextField(
             value = state.topUpAmountInput,
             onValueChange = { dispatch(AppIntent.TopUpAmountChanged(it)) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
+                .padding(start = 8.dp),
             label = { Text("USD amount") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
