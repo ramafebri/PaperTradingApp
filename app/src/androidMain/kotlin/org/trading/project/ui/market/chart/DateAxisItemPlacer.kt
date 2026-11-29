@@ -37,7 +37,7 @@ internal class DateAxisItemPlacer(
         val plotWidth = context.layerBounds.width
         val xSpacing = context.layerDimensions.xSpacing
         val budget = maxLabelWidth + DateAxisTicks.LABEL_GAP_PX
-        val stride = DateAxisTicks.strideCandles(budget, xSpacing)
+        val stride = DateAxisTicks.strideCandles(budget, xSpacing, interval)
         val xStep = context.ranges.xStep
         val pxPerMillis = if (xStep > 0.0) xSpacing / xStep.toFloat() else 0f
         val startMillis = visibleXRange.start.roundToLong()

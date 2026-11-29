@@ -200,12 +200,14 @@ Portfolio valuation semantics: `AppUiState.portfolio` is derived once by `withDe
   padding inside `Zoom.Content`, so any of it makes the volume pane scale differently from the price
   pane and pulls the bars off their candles.
 - Do not choose date-axis ticks by a label count or a calendar ladder. One label is drawn every
-  `stride = ceil((maxLabelWidth + 16 px) / xSpacing)` candles, on epoch multiples of
-  `stride * interval.durationMillis`, so adjacent labels always keep a label's width between them at
-  any zoom. `1d`/`1w`/`1M` read `yyyy-MM-dd HH:mm` in the device zone, intraday `HH:mm`; the time
-  stays so a tick that is not local midnight still names its instant. When no label fits whole, draw
-  the tick nearest the plot centre, never the whole list. `1w` and `1M` use nominal durations, so
-  their epoch grid is not Binance's Monday/month-start open grid.
+  `stride = ceil((maxLabelWidth + 16 px) / xSpacing)` candles, so adjacent labels always keep a
+  label's width between them at any zoom. The stride grid is anchored to the candles: epoch multiples
+  of `stride * interval.durationMillis` for `1m`/`15m`/`1h`/`1d`, Mondays 00:00 UTC for `1w`, and
+  month starts 00:00 UTC for `1M`, because `CandleValidator` accepts no other weekly or monthly open
+  time. The month budget is widened by 30/28 so a 28-day February cannot overlap its neighbour.
+  `1d`/`1w`/`1M` read `yyyy-MM-dd HH:mm` in the device zone, intraday `HH:mm`; the time stays so a
+  tick that is not local midnight still names its instant. When no label fits whole, draw the tick
+  nearest the plot centre, never the whole list.
 - Do not use Vico's default `getXStep` for candles: pass `ChartSeries.xStep` (the interval duration),
   otherwise a missing candle shortens the step and compresses the rest of the series.
 - Do not model the candle chart's viewport as data. Both panes render the whole series and share one

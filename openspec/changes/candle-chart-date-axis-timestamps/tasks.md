@@ -3,18 +3,22 @@
 ## 1. Tick placement
 
 - [x] 1.1 Replace `maxLabels`/`MAX_LABELS` and `maxLabels(...)` with
-      `strideCandles(budgetPx, spacingPx)`, the ceiling of the budget over the x spacing.
-- [x] 1.2 Replace the step ladders and `ticks(...)` with `labels(...)` on epoch multiples of
-      `stride * interval.durationMillis`; delete `subDayStep`, `dayStep`, `monthTicks`,
-      `monthIndexOf`, `monthStartMillis`, `mondayIndexOf`, the three step arrays and `yearOf`.
+      `strideCandles(budgetPx, spacingPx, interval)`, the ceiling of the budget over the x spacing,
+      widened by 30/28 for `1M` so a 28-day February cannot overlap its neighbour.
+- [x] 1.2 Replace the step ladders and `ticks(...)` with `labels(...)`. The anchor follows the
+      candles: epoch multiples of `stride * interval.durationMillis` for `1m`/`15m`/`1h`/`1d`,
+      Monday 00:00 UTC every `stride` weeks for `1w`, and the 1st 00:00 UTC every `stride` months for
+      `1M`. Delete `subDayStep`, `dayStep`, the three step arrays, `yearOf` and the label count.
 - [x] 1.3 `DateAxisItemPlacer.getLabelValues`: take the budget from `maxLabelWidth +
-      LABEL_GAP_PX` and `layerDimensions.xSpacing`, then pass the stride down.
-- [x] 1.4 Edge rule: when the whole-label filter leaves nothing, draw the single stride-grid tick
-      nearest the plot centre instead of the unfiltered list.
+      LABEL_GAP_PX` and `layerDimensions.xSpacing`, then pass the interval and stride down.
+- [x] 1.4 Edge rule: when the whole-label filter leaves nothing, draw the single grid tick nearest
+      the plot centre instead of the unfiltered list.
 - [x] 1.5 `getWidthMeasurementLabelValues`: return one representative value, the end of the full
       range.
 - [x] 1.6 Keep `getStartLayerMargin`/`getEndLayerMargin` at `0f` and `getFirstLabelValue`/
       `getLastLabelValue` at `null` so the volume pane keeps the price pane's scaling.
+- [x] 1.7 `nearestTick` mirrors each interval's anchor (epoch, Monday, or month start) so the
+      fallback can only land on a candle open.
 
 ## 2. Label text
 
@@ -31,14 +35,23 @@
       6-day gaps.
 - [x] 3.4 `aFiveCandleWindowStillShowsOneWholeLabel`: one unclipped label at ~70 px per candle.
 - [x] 3.5 `everyIntervalLabelsAWidePlotMoreThanOnce` and `everyIntervalStillLabelsANarrowPlot`:
-      density and spacing for all six intervals; `assertSpaced` checks against the pixel budget.
+      density and spacing for all six intervals; `assertSpaced` compares each gap's real millisecond
+      span against the nominal interval duration.
 - [x] 3.6 `theStrideIsTheCeilingOfTheBudgetOverTheSpacing` and
       `theFallbackTickSitsOnTheStrideGridNearTheCentre` pin the pure helpers.
+- [x] 3.7 `everyTickIsACandleOpen`: all six intervals, a grid built from `CandleValidator`'s rules
+      at strides 1-3 and several window offsets; every tick must be in that grid.
+- [x] 3.8 `weeklyTicksAreMondays` and `monthlyTicksAreMonthStarts` assert the calendar anchors.
+- [x] 3.9 `aFebruaryMonthlyWindowKeepsLabelsApart`: a January-March `1M` window at stride 1 keeps
+      neighbouring labels at least `maxLabelWidth` apart despite February's 28 days; the stride test
+      also pins the 30/28 budget widening.
+- [x] 3.10 `theFallbackTickSitsOnTheSameGrid` checks `nearestTick` against each interval's candle
+      grid.
 
 ## 4. Verification
 
 - [x] 4.1 `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug`
 - [ ] 4.2 Manual (device, UTC+7): `1d`/`1w`/`1M` labels read `07:00`; zoom 5-120 candles with no
       clipped or overlapping label; a month and a year change both read correctly.
-- [x] 4.3 AGENTS.md `Common pitfalls`: note the stride rule, the full timestamp and the reason the
-      calendar machinery is gone.
+- [x] 4.3 AGENTS.md `Common pitfalls`: note the stride rule, the calendar anchors, the month budget
+      widening and the full timestamp.

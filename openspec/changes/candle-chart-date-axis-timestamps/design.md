@@ -22,33 +22,43 @@ Vico hands the placer the width one label needs (`maxLabelWidth`) and the curren
 (`layerDimensions.xSpacing`, pixels per candle):
 
 ```text
-budget      = maxLabelWidth + LABEL_GAP_PX        // 16 px
-stride      = ceil(budget / xSpacing)             // in candles, at least 1
+budget          = maxLabelWidth + LABEL_GAP_PX        // 16 px
+effectiveBudget = budget * 30/28 for 1M, else budget
+stride          = ceil(effectiveBudget / xSpacing)     // in candles, at least 1
 ```
 
-`DateAxisTicks.strideCandles(budgetPx, spacingPx)` is the pure part; the placer owns the Vico
-measurements. Deleting the count cap means a wide plot simply gets more labels and a narrow one
+`DateAxisTicks.strideCandles(budgetPx, spacingPx, interval)` is the pure part; the placer owns the
+Vico measurements. Deleting the count cap means a wide plot simply gets more labels and a narrow one
 fewer, with no special cases.
+
+The month widening is the one clamp. A `1M` bar is measured by its nominal 30-day `xStep`, but a
+one-month gap can be only 28 days, so its pixels shrink to 28/30 of the spacing. Widening the budget
+by 30/28 makes `stride * spacing` cover the shortest possible month run; the direct stride-1 test
+still shows that even a February gap keeps the labels themselves from touching.
 
 At phone width a 30-candle daily window has ~33 px between candles, so a ~150 px label gives
 `166 / 33 = 5.03` and a stride of 6: one `1d` label every 6 days.
 
 ## Anchoring
 
-The x values are the epoch multiples of `stride * interval.durationMillis` that fall inside the
-visible range:
+Every tick must be a candle open time. `CandleValidator` is the authority: it rejects a weekly candle
+that does not open on Monday 00:00 UTC and a monthly candle that does not open on the 1st 00:00 UTC,
+while the remaining intervals must open on a multiple of their duration.
 
-```text
-step  = stride * interval.durationMillis
-first = ceilDiv(visibleStart, step) * step
-```
+- `1m`, `15m`, `1h`, `1d`: epoch multiples of `stride * interval.durationMillis`.
+  `first = ceilDiv(visibleStart, step) * step`.
+- `1w`: the Monday grid. With `day = floorDiv(millis, DAY)` and `week = floorDiv(day + 3, 7)`
+  (1970-01-01 is a Thursday, so week 0's Monday is epoch day -3),
+  `firstWeek = ceilDiv(week(visibleStart), stride) * stride`, the first tick is
+  `firstWeek * 7 - 3` days, and the step is `stride * 7` days.
+- `1M`: the month-start grid. With
+  `month = utcYear * 12 + (utcMonth - 1)` (zero-based), the first tick is
+  `ceilDiv(month(visibleStart), stride) * stride`, stepped by `stride` months and converted to
+  00:00 UTC on the 1st.
 
-Binance aligns `openTime` to a multiple of the interval, so for `1m`, `15m`, `1h` and `1d` this is
-exactly the candle-open grid. `1w` and `1M` carry nominal durations (7 days and 30 days) while
-Binance opens weekly candles on Monday 00:00 UTC and monthly candles on the 1st, so on those two
-intervals a tick can fall between candle opens. Aligning them would mean reinstating the calendar
-machinery this change removes, so the epoch grid is used as specified; tests pin their spacing, not
-their candle alignment.
+`DateAxisTicks.nearestTick` mirrors the same branch per interval, so the placer's single-label
+fallback can only land on a candle open as well. The `Interval.isCalendarBased` flag chooses between
+the calendar grids and the epoch grid; no step ladder returns.
 
 ## Edges
 
@@ -72,11 +82,19 @@ same `HH:mm` width, so one representative value is enough.
 
 `DateAxisTicksTest` covers the pure rules:
 
+- `everyTickIsACandleOpen`: for all six intervals, a grid built the way `CandleValidator` defines it
+  (epoch multiples, Mondays, or month starts) is checked at strides 1-3 and several window offsets;
+  every returned tick must be in the grid. This fails against epoch anchoring for `1w` and `1M`.
+- `weeklyTicksAreMondays` and `monthlyTicksAreMonthStarts` assert the day of week and day of month.
+- A January-March `1M` window at stride 1 keeps neighbouring labels at least `maxLabelWidth` apart;
+  the January-to-February and February-to-March gaps use their real 31- and 28-day spans.
 - UTC+7 and UTC-4 render the same tick at `2026-11-16 07:00` and `2026-11-15 20:00` with identical x
   values.
-- Adjacent labels keep at least the pixel budget apart across wide and narrow plots.
+- Adjacent labels keep at least the pixel budget apart across wide and narrow plots; the helper
+  compares each gap by its real millisecond span against the nominal interval duration, so the
+  month grid's 28-31-day steps are measured as they render.
 - 30 daily candles at ~33 px per candle and a ~150 px label give stride 6 and 6-day spacing.
 - A 5-candle window still produces one whole, unclipped label.
 - Every interval produces at least two labels on a wide plot and at least one on a narrow one.
 - `formatText` uses `HH:mm` intraday and `yyyy-MM-dd HH:mm` from `1d` up.
-- `nearestTick` stays on the stride grid and within half a step of the requested instant.
+- `nearestTick` stays on each interval's grid and within half a step of the requested instant.
