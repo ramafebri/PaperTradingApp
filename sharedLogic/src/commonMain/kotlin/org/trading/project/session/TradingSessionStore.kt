@@ -82,6 +82,8 @@ class TradingSessionStore(
         orderIdGenerator,
     )
 
+    private val chartController = ChartController(scope, sessionState, marketRepository)
+
     private val mutableLimitOrderFills = MutableSharedFlow<Trade>(
         extraBufferCapacity = 16,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -90,7 +92,6 @@ class TradingSessionStore(
     /** Committed limit-order fills, emitted after the ledger transaction succeeds. */
     val limitOrderFills: SharedFlow<Trade> = mutableLimitOrderFills.asSharedFlow()
 
-    private var chartJob: Job? = null
     private var tickerJob: Job? = null
     private var freshnessJob: Job? = null
     private var liveJob: Job? = null
@@ -169,22 +170,22 @@ class TradingSessionStore(
                     startFreshnessTimer()
                     startEquitySeries()
                     startOrderBook()
-                    selectInterval(sessionState.current.selectedInterval)
+                    chartController.selectInterval(sessionState.current.selectedInterval)
                     scope.launch { refreshEquitySeries(refreshCandles = true) }
                 }
             }
         }
         startTradeStream()
-        selectInterval(Interval.ONE_DAY)
+        chartController.selectInterval(Interval.ONE_DAY)
     }
 
     private fun refreshAllData() {
         liveJob?.cancel()
         tickerJob?.cancel()
-        chartJob?.cancel()
+        chartController.cancel()
         startLivePrices()
         startTicker()
-        selectInterval(sessionState.current.selectedInterval)
+        chartController.selectInterval(sessionState.current.selectedInterval)
         scope.launch {
             walletController.loadLedger()
             refreshEquitySeries(refreshCandles = true)
@@ -193,7 +194,7 @@ class TradingSessionStore(
 
     fun dispatch(intent: AppIntent) {
         when (intent) {
-            is AppIntent.SelectInterval -> selectInterval(intent.interval)
+            is AppIntent.SelectInterval -> chartController.selectInterval(intent.interval)
             is AppIntent.SelectSide -> ticketController.selectSide(intent.side)
             is AppIntent.SelectOrderType -> ticketController.selectOrderType(intent.orderType)
             is AppIntent.AmountChanged -> ticketController.updateAmount(intent.value)
@@ -236,7 +237,7 @@ class TradingSessionStore(
     private fun dispatchOrderIntent(intent: AppIntent) {
         when (intent) {
             AppIntent.SubmitOrder -> orderController.submitOrder()
-            AppIntent.RetryChart -> selectInterval(sessionState.current.selectedInterval)
+            AppIntent.RetryChart -> chartController.selectInterval(sessionState.current.selectedInterval)
             AppIntent.LoadMoreLedger -> walletController.loadMoreLedger()
             AppIntent.DismissMessage -> sessionState.update { it.copy(message = null, lastFill = null) }
             AppIntent.DismissTradeFeedback -> {
@@ -271,33 +272,6 @@ class TradingSessionStore(
             AppIntent.ConfirmModifyOrder -> orderController.confirmModifyOrder()
             AppIntent.DismissModifyOrder -> orderController.dismissModifyOrder()
             else -> Unit
-        }
-    }
-
-    private fun selectInterval(interval: Interval) {
-        chartJob?.cancel()
-        // Clear the old candles in the same update that selects the interval: the chart must never
-        // be built from one interval's candles under another interval's axis rules.
-        sessionState.update {
-            it.copy(
-                selectedInterval = interval,
-                candles = emptyList(),
-                chartCached = false,
-                chartLoading = true,
-                chartError = null,
-            )
-        }
-        chartJob = scope.launch {
-            val cached = marketRepository.cached(interval)
-            if (sessionState.current.selectedInterval != interval) return@launch
-            sessionState.update { it.copy(candles = cached?.candles.orEmpty(), chartCached = cached != null) }
-            val result = marketRepository.refresh(interval)
-            if (sessionState.current.selectedInterval != interval) return@launch
-            result.onSuccess { refreshed ->
-                sessionState.update { it.copy(candles = refreshed?.candles.orEmpty(), chartLoading = false, chartCached = false) }
-            }.onFailure { error ->
-                sessionState.update { it.copy(chartLoading = false, chartError = userMessage(error)) }
-            }
         }
     }
 
@@ -336,7 +310,7 @@ class TradingSessionStore(
                 livePrice = snapshot.takeIf { fresh },
                 displayQuote = ValuationQuote(snapshot.price, snapshot.receivedAt),
                 connected = true,
-                candles = if (it.selectedInterval == Interval.ONE_MINUTE) mergeCandle(it.candles, snapshot) else it.candles,
+                candles = if (it.selectedInterval == Interval.ONE_MINUTE) chartController.mergeCandle(it.candles, snapshot) else it.candles,
             )
         }
     }
@@ -474,7 +448,4 @@ class TradingSessionStore(
 
     private fun utcDay(instant: Instant): Long = instant.toEpochMilliseconds() / UTC_DAY_MILLIS
 
-
-    private fun mergeCandle(candles: List<Candle>, snapshot: PriceSnapshot) =
-        (candles.filterNot { it.openTime == snapshot.candle.openTime } + snapshot.candle).sortedBy { it.openTime }.takeLast(500)
 }
