@@ -22,7 +22,6 @@ import kotlinx.datetime.TimeZone
 import org.trading.project.data.market.PriceUpdate
 import org.trading.project.data.market.TradeUpdate
 import org.trading.project.data.repository.MarketDataRepository
-import org.trading.project.domain.math.TradeMath
 import org.trading.project.domain.math.TradeStatistics
 import org.trading.project.domain.model.Candle
 import org.trading.project.domain.model.EquitySeries
@@ -72,6 +71,14 @@ class TradingSessionStore(
         fillFeedback,
         executor,
         limitOrderManager,
+        orderIdGenerator,
+    )
+
+    private val walletController = WalletController(
+        scope,
+        sessionState,
+        walletStore,
+        clock,
         orderIdGenerator,
     )
 
@@ -125,7 +132,7 @@ class TradingSessionStore(
                 sessionState.update { it.copy(wallet = wallet) }
             }
         }
-        scope.launch { loadLedger() }
+        scope.launch { walletController.loadLedger() }
         scope.launch {
             walletStore.observeTrades().collect { trades ->
                 val yearStart = yearToDateStart(clock.now(), TimeZone.currentSystemDefault())
@@ -179,7 +186,7 @@ class TradingSessionStore(
         startTicker()
         selectInterval(sessionState.current.selectedInterval)
         scope.launch {
-            loadLedger()
+            walletController.loadLedger()
             refreshEquitySeries(refreshCandles = true)
         }
     }
@@ -230,7 +237,7 @@ class TradingSessionStore(
         when (intent) {
             AppIntent.SubmitOrder -> orderController.submitOrder()
             AppIntent.RetryChart -> selectInterval(sessionState.current.selectedInterval)
-            AppIntent.LoadMoreLedger -> loadMoreLedger()
+            AppIntent.LoadMoreLedger -> walletController.loadMoreLedger()
             AppIntent.DismissMessage -> sessionState.update { it.copy(message = null, lastFill = null) }
             AppIntent.DismissTradeFeedback -> {
                 fillFeedback.cancelDismiss()
@@ -242,11 +249,11 @@ class TradingSessionStore(
 
     private fun dispatchWalletIntent(intent: AppIntent) {
         when (intent) {
-            is AppIntent.TopUpAmountChanged -> updateTopUpAmount(intent.value)
-            AppIntent.ConfirmTopUp -> confirmTopUp()
+            is AppIntent.TopUpAmountChanged -> walletController.updateTopUpAmount(intent.value)
+            AppIntent.ConfirmTopUp -> walletController.confirmTopUp()
             AppIntent.DismissTopUp -> sessionState.update { it.copy(topUpAmountInput = "") }
-            is AppIntent.WithdrawAmountChanged -> updateWithdrawAmount(intent.value)
-            AppIntent.ConfirmWithdraw -> confirmWithdraw()
+            is AppIntent.WithdrawAmountChanged -> walletController.updateWithdrawAmount(intent.value)
+            AppIntent.ConfirmWithdraw -> walletController.confirmWithdraw()
             AppIntent.DismissWithdraw -> sessionState.update { it.copy(withdrawAmountInput = "") }
             else -> Unit
         }
@@ -264,14 +271,6 @@ class TradingSessionStore(
             AppIntent.ConfirmModifyOrder -> orderController.confirmModifyOrder()
             AppIntent.DismissModifyOrder -> orderController.dismissModifyOrder()
             else -> Unit
-        }
-    }
-
-    private fun loadMoreLedger() {
-        scope.launch {
-            val current = sessionState.current
-            val cursor = current.ledgerNextBeforeId ?: return@launch
-            if (!current.ledgerLoading) loadLedger(cursor)
         }
     }
 
@@ -475,57 +474,6 @@ class TradingSessionStore(
 
     private fun utcDay(instant: Instant): Long = instant.toEpochMilliseconds() / UTC_DAY_MILLIS
 
-
-    private fun updateTopUpAmount(value: String) {
-        val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
-        if (!TradeMath.acceptsUsdAmountInput(normalized)) return
-        sessionState.update { it.copy(topUpAmountInput = normalized) }
-    }
-
-    private fun confirmTopUp() {
-        val state = sessionState.current
-        if (!state.canConfirmTopUp) return
-        val amount = TradeMath.parseAmount(state.topUpAmountInput) ?: return
-        sessionState.update { it.copy(topUpSubmitting = true, message = null) }
-        scope.launch {
-            runCatching { walletStore.topUpUsd(amount, clock.now(), "cash-${orderIdGenerator()}") }
-                .onSuccess { wallet ->
-                    sessionState.update {
-                        it.copy(topUpSubmitting = false, topUpAmountInput = "", message = null)
-                    }
-                }
-                .onFailure { error -> sessionState.update { it.copy(topUpSubmitting = false, message = userMessage(error)) } }
-        }
-    }
-
-    private fun updateWithdrawAmount(value: String) {
-        val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
-        if (!TradeMath.acceptsUsdAmountInput(normalized)) return
-        sessionState.update { it.copy(withdrawAmountInput = normalized, message = null) }
-    }
-
-    private fun confirmWithdraw() {
-        val state = sessionState.current
-        if (!state.canConfirmWithdraw) return
-        val amount = TradeMath.parseAmount(state.withdrawAmountInput) ?: return
-        sessionState.update { it.copy(withdrawSubmitting = true, message = null) }
-        scope.launch {
-            runCatching { walletStore.withdrawUsd(amount, clock.now(), "cash-${orderIdGenerator()}") }
-                .onSuccess { wallet ->
-                    sessionState.update {
-                        it.copy(withdrawSubmitting = false, withdrawAmountInput = "", message = null)
-                    }
-                }
-                .onFailure { error -> sessionState.update { it.copy(withdrawSubmitting = false, message = userMessage(error)) } }
-        }
-    }
-
-    private suspend fun loadLedger(before: Long? = null) {
-        sessionState.update { it.copy(ledgerLoading = true, ledgerError = null) }
-        recoverOperation { walletStore.ledgerPage(before) }
-            .onSuccess { page -> sessionState.update { it.copy(ledger = if (before == null) page.trades else it.ledger + page.trades, ledgerNextBeforeId = page.nextBeforeLedgerId, ledgerLoading = false) } }
-            .onFailure { error -> sessionState.update { it.copy(ledgerLoading = false, ledgerError = userMessage(error)) } }
-    }
 
     private fun mergeCandle(candles: List<Candle>, snapshot: PriceSnapshot) =
         (candles.filterNot { it.openTime == snapshot.candle.openTime } + snapshot.candle).sortedBy { it.openTime }.takeLast(500)
