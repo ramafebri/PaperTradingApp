@@ -72,6 +72,8 @@ class TradingSessionStore(
 
     private val fillFeedback = FillFeedback(scope, sessionState)
 
+    private val ticketController = TradeTicketController(sessionState, fillFeedback)
+
     private val mutableLimitOrderFills = MutableSharedFlow<Trade>(
         extraBufferCapacity = 16,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -184,12 +186,12 @@ class TradingSessionStore(
     fun dispatch(intent: AppIntent) {
         when (intent) {
             is AppIntent.SelectInterval -> selectInterval(intent.interval)
-            is AppIntent.SelectSide -> selectSide(intent.side)
-            is AppIntent.SelectOrderType -> selectOrderType(intent.orderType)
-            is AppIntent.AmountChanged -> updateAmount(intent.value)
-            is AppIntent.PriceChanged -> updatePrice(intent.value)
-            is AppIntent.TotalChanged -> updateTotal(intent.value)
-            is AppIntent.ApplyPreset -> applyPreset(intent.preset)
+            is AppIntent.SelectSide -> ticketController.selectSide(intent.side)
+            is AppIntent.SelectOrderType -> ticketController.selectOrderType(intent.orderType)
+            is AppIntent.AmountChanged -> ticketController.updateAmount(intent.value)
+            is AppIntent.PriceChanged -> ticketController.updatePrice(intent.value)
+            is AppIntent.TotalChanged -> ticketController.updateTotal(intent.value)
+            is AppIntent.ApplyPreset -> ticketController.applyPreset(intent.preset)
             else -> dispatchNonTradeIntent(intent)
         }
     }
@@ -261,40 +263,6 @@ class TradingSessionStore(
             AppIntent.ConfirmModifyOrder -> confirmModifyOrder()
             AppIntent.DismissModifyOrder -> dismissModifyOrder()
             else -> Unit
-        }
-    }
-
-    private fun selectSide(side: OrderSide) {
-        fillFeedback.cancelDismiss()
-        sessionState.update {
-            it.copy(
-                selectedSide = side,
-                lastFill = null,
-                amountInput = "",
-                inputError = null,
-                totalInput = "",
-                totalInputError = null,
-                insufficientBalance = false,
-                message = null,
-            )
-        }
-    }
-
-    private fun selectOrderType(orderType: OrderType) {
-        fillFeedback.cancelDismiss()
-        sessionState.update {
-            it.copy(
-                selectedOrderType = orderType,
-                amountInput = "",
-                inputError = null,
-                priceInput = "",
-                priceInputError = null,
-                totalInput = "",
-                totalInputError = null,
-                insufficientBalance = false,
-                lastFill = null,
-                message = null,
-            )
         }
     }
 
@@ -505,183 +473,6 @@ class TradingSessionStore(
     }
 
     private fun utcDay(instant: Instant): Long = instant.toEpochMilliseconds() / UTC_DAY_MILLIS
-
-    private fun updateAmount(value: String) {
-        val state = sessionState.current
-        if (state.selectedOrderType == OrderType.LIMIT) {
-            updateLimitAmount(value)
-            return
-        }
-        val side = state.selectedSide
-        val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
-        if (!TradeMath.acceptsAmountInput(normalized, side)) return
-        val parsed = normalized.takeIf { it.isNotEmpty() }?.let { parseInputAmount(it, side) }
-        val balance = state.wallet?.let { if (side == OrderSide.BUY) it.usdBalance else it.btcBalance }
-        val error = when {
-            normalized.isEmpty() -> null
-            parsed == null -> inputErrorMessage(side)
-            balance != null && parsed > balance -> "Insufficient ${if (side == OrderSide.BUY) "USD" else "BTC"} balance"
-            else -> null
-        }
-        fillFeedback.cancelDismiss()
-        sessionState.update { it.copy(amountInput = normalized, inputError = error, lastFill = null, message = null) }
-    }
-
-    private fun updateLimitAmount(value: String) {
-        val state = sessionState.current
-        val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
-        if (!TradeMath.acceptsBtcAmountInput(normalized)) return
-        val quantity = normalized.takeIf { it.isNotEmpty() }?.let { TradeMath.parseBtcAmount(it) }
-        val price = TradeMath.parseAmount(state.priceInput)
-        val derivedTotal = if (quantity != null && price != null) TradeMath.limitTotal(quantity, price).toPlainString() else ""
-
-        val isBuy = state.selectedSide == OrderSide.BUY
-        val btcBalance = state.wallet?.btcBalance
-        val usdBalance = state.wallet?.usdBalance
-        val insufficientBalance = when {
-            isBuy -> quantity != null && price != null && usdBalance != null && quantity * price > usdBalance
-            else -> quantity != null && btcBalance != null && quantity > btcBalance
-        }
-        fillFeedback.cancelDismiss()
-        sessionState.update {
-            it.copy(
-                amountInput = normalized,
-                inputError = null,
-                totalInput = derivedTotal,
-                totalInputError = null,
-                insufficientBalance = insufficientBalance,
-                lastFill = null,
-                message = null,
-            )
-        }
-    }
-
-    private fun updatePrice(value: String) {
-        val normalized = normalizeInput(value)
-        val parsed = parseOptionalAmount(normalized)
-        fillFeedback.cancelDismiss()
-
-        val state = sessionState.current
-        val quantity = parseOptionalBtc(state.amountInput)
-        val total = parseOptionalAmount(state.totalInput)
-        val (newAmount, newTotal) = resolvePriceInputs(state, parsed, quantity, total)
-        val insufficientBalance = hasInsufficientBalance(
-            side = state.selectedSide,
-            quantity = parseOptionalBtc(newAmount),
-            price = parsed,
-            wallet = state.wallet,
-        )
-        sessionState.update {
-            it.copy(
-                priceInput = normalized,
-                priceInputError = null,
-                amountInput = newAmount,
-                totalInput = newTotal,
-                insufficientBalance = insufficientBalance,
-                lastFill = null,
-                message = null,
-            )
-        }
-    }
-
-    private fun normalizeInput(value: String): String =
-        if (value.startsWith('.')) "0${value.drop(1)}" else value
-
-    private fun parseOptionalAmount(value: String): Decimal? =
-        value.takeIf { it.isNotEmpty() }?.let { TradeMath.parseAmount(it) }
-
-    private fun parseOptionalBtc(value: String): Decimal? =
-        value.takeIf { it.isNotEmpty() }?.let { TradeMath.parseBtcAmount(it) }
-
-    private fun resolvePriceInputs(
-        state: AppUiState,
-        price: Decimal?,
-        quantity: Decimal?,
-        total: Decimal?,
-    ): Pair<String, String> = when {
-        quantity != null && price != null -> state.amountInput to TradeMath.limitTotal(quantity, price).toPlainString()
-        total != null && price != null -> TradeMath.limitQuantity(total, price).toPlainString() to state.totalInput
-        else -> state.amountInput to state.totalInput
-    }
-
-    private fun hasInsufficientBalance(
-        side: OrderSide,
-        quantity: Decimal?,
-        price: Decimal?,
-        wallet: org.trading.project.domain.model.Wallet?,
-    ): Boolean = when (side) {
-        OrderSide.BUY -> insufficientBuyBalance(quantity, price, wallet?.usdBalance)
-        OrderSide.SELL -> insufficientSellBalance(quantity, wallet?.btcBalance)
-    }
-
-    private fun insufficientBuyBalance(quantity: Decimal?, price: Decimal?, usdBalance: Decimal?): Boolean {
-        if (quantity == null || price == null || usdBalance == null) return false
-        return quantity * price > usdBalance
-    }
-
-    private fun insufficientSellBalance(quantity: Decimal?, btcBalance: Decimal?): Boolean {
-        if (quantity == null || btcBalance == null) return false
-        return quantity > btcBalance
-    }
-
-    private fun updateTotal(value: String) {
-        val state = sessionState.current
-        val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
-        if (!TradeMath.acceptsUsdAmountInput(normalized)) return
-        val total = normalized.takeIf { it.isNotEmpty() }?.let { TradeMath.parseAmount(it) }
-        val price = TradeMath.parseAmount(state.priceInput)
-        val derivedAmount = if (total != null && price != null) TradeMath.limitQuantity(total, price).toPlainString() else ""
-
-        val isBuy = state.selectedSide == OrderSide.BUY
-        val usdBalance = state.wallet?.usdBalance
-        val btcBalance = state.wallet?.btcBalance
-        val insufficientBalance = when {
-            isBuy -> total != null && usdBalance != null && total > usdBalance
-            else -> total != null && price != null && btcBalance != null &&
-                TradeMath.limitQuantity(total, price) > btcBalance
-        }
-        fillFeedback.cancelDismiss()
-        sessionState.update {
-            it.copy(
-                totalInput = normalized,
-                totalInputError = null,
-                amountInput = derivedAmount,
-                inputError = null,
-                insufficientBalance = insufficientBalance,
-                lastFill = null,
-                message = null,
-            )
-        }
-    }
-
-    private fun parseInputAmount(value: String, side: OrderSide): Decimal? = when (side) {
-        OrderSide.BUY -> TradeMath.parseAmount(value)
-        OrderSide.SELL -> TradeMath.parseBtcAmount(value)
-    }
-
-    private fun inputErrorMessage(side: OrderSide): String = when (side) {
-        OrderSide.BUY -> "Enter a positive USD amount with at most 2 decimals"
-        OrderSide.SELL -> "Enter a positive BTC amount with at most 8 decimals"
-    }
-
-    private fun applyPreset(preset: AmountPreset) {
-        val state = sessionState.current
-        val wallet = state.wallet ?: return
-        if (state.selectedOrderType == OrderType.LIMIT) {
-            applyLimitPreset(state, preset, wallet)
-            return
-        }
-        val amount = TradeMath.preset(state.selectedSide, preset, wallet)
-        updateAmount(amount.toPlainString())
-    }
-
-    private fun applyLimitPreset(state: AppUiState, preset: AmountPreset, wallet: org.trading.project.domain.model.Wallet) {
-        val fraction = divide34(Decimal.fromLong(preset.numerator), Decimal.fromLong(preset.denominator))
-        when (state.selectedSide) {
-            OrderSide.BUY -> updateTotal(TradeMath.floorToCents(wallet.usdBalance * fraction).toPlainString())
-            OrderSide.SELL -> updateLimitAmount(TradeMath.floorToSatoshis(wallet.btcBalance * fraction).toPlainString())
-        }
-    }
 
     private fun submitOrder() {
         if (sessionState.current.selectedOrderType == OrderType.LIMIT) {
