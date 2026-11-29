@@ -199,6 +199,15 @@ Portfolio valuation semantics: `AppUiState.portfolio` is derived once by `withDe
   (`10^(floor(log10(maxY))-1)`), not from the visible range, so a 1m or 15m window at BTC prices
   collapses to a single label. Fit the axis with `priceAxisScale`, publish it in the model's
   `ExtraStore`, and pass `VerticalAxis.ItemPlacer.step` plus `SnappedPriceRange`.
+- Do not put list indexes on the chart's x axis. `ChartSeries.x` holds candle `openTime` values, and
+  every lookup (a volume bar's direction, a date label) reads that x, so it cannot drift when the
+  visible window starts past zero. Never index a window-local list with a model x.
+- Do not let the date axis reserve horizontal layer padding: `DateAxisItemPlacer` returns `null`
+  from `getFirstLabelValue`/`getLastLabelValue` and insets edge labels instead. Vico subtracts that
+  padding inside `Zoom.Content`, so any of it makes the volume pane scale differently from the price
+  pane and pulls the bars off their candles.
+- Do not use Vico's default `getXStep` for candles: pass `ChartSeries.xStep` (the interval duration),
+  otherwise a missing candle shortens the step and compresses the rest of the series.
 - Do not make trading depend on the 24-hour ticker. It is display-only and refreshes independently.
 - Do not treat a reconnected WebSocket session as fresh automatically; a new live snapshot with a current session ID is required.
 - Do not round stored values. Round only for display with `roundedForDisplay`/`TradeMath.displayUsd`.

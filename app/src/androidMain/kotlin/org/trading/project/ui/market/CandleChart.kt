@@ -29,6 +29,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
@@ -39,6 +40,7 @@ import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineComponent
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisLineComponent
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisTickComponent
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModel
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianLayerRangeProvider
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
@@ -57,15 +59,15 @@ import com.patrykandpatrick.vico.compose.common.Fill
 import com.patrykandpatrick.vico.compose.common.component.LineComponent
 import com.patrykandpatrick.vico.compose.common.component.rememberLineComponent
 import com.patrykandpatrick.vico.compose.common.data.ExtraStore
-import java.util.Locale
 import kotlin.math.abs
-import kotlin.time.Instant
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
-import org.trading.project.domain.math.PriceAxisScale
-import org.trading.project.domain.math.priceAxisScale
 import org.trading.project.domain.model.Candle
 import org.trading.project.domain.model.Interval
+import org.trading.project.ui.market.chart.CandleDirection
+import org.trading.project.ui.market.chart.ChartSeries
+import org.trading.project.ui.market.chart.ChartWindow
+import org.trading.project.ui.market.chart.DateAxisItemPlacer
+import org.trading.project.ui.market.chart.formatPriceAxis
+import org.trading.project.ui.market.chart.formatVolumeAxis
 import org.trading.project.ui.shared.SnappedPriceRange
 import org.trading.project.ui.shared.forVico
 import org.trading.project.ui.shared.putChartPriceScale
@@ -88,39 +90,37 @@ private const val VOLUME_PANE_HEIGHT_DP = 64
 // the same spacing, and an end axis pinned to this width. Do not change one pane without the other.
 private const val AXIS_WIDTH_DP = 64
 
-private fun formatChartTimestamp(epochMillis: Long, interval: Interval): String {
-    val dateTime = Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(TimeZone.currentSystemDefault())
-    val month = dateTime.month.ordinal + 1
-    return when (interval) {
-        Interval.ONE_MONTH -> String.format(Locale.US, "%02d/%d", month, dateTime.year)
-        Interval.ONE_WEEK -> String.format(Locale.US, "%02d/%02d/%d", month, dateTime.day, dateTime.year)
-        else -> String.format(
-            Locale.US,
-            "%d-%02d-%02d %02d:%02d",
-            dateTime.year,
-            month,
-            dateTime.day,
-            dateTime.hour,
-            dateTime.minute,
-        )
-    }
-}
-
-private fun formatBtcAxis(value: Double): String = when {
-    abs(value) >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000)
-    abs(value) >= 1_000 -> String.format(Locale.US, "%.1fK", value / 1_000)
-    abs(value) >= 10 -> String.format(Locale.US, "%.0f", value)
-    else -> String.format(Locale.US, "%.2f", value)
-}
-
-private enum class CandleDirection { BULLISH, BEARISH, NEUTRAL }
-
 @Immutable
 private class ChartAxes(
     val line: Fill,
     val guideline: Fill,
     val labelStyle: TextStyle,
 )
+
+/** The bullish, bearish and neutral components both panes draw with, at the pane's bar width. */
+@Immutable
+private class DirectionComponents(
+    val bullish: LineComponent,
+    val bearish: LineComponent,
+    val neutral: LineComponent,
+)
+
+@Composable
+private fun rememberDirectionComponents(thickness: Dp): DirectionComponents {
+    val bullish = rememberLineComponent(Fill(BuyGreen), thickness)
+    val bearish = rememberLineComponent(Fill(SellRed), thickness)
+    val neutral = rememberLineComponent(Fill(SecondaryText), thickness)
+    return remember(bullish, bearish, neutral) { DirectionComponents(bullish, bearish, neutral) }
+}
+
+/** One x unit is one candle open time, so the step is the interval rather than a data gap. */
+@Composable
+private fun rememberCandleXStep(interval: Interval): (CartesianChartModel, Double, Double) -> Double {
+    val step = interval.durationMillis.toDouble()
+    return remember(step) {
+        { _: CartesianChartModel, _: Double, _: Double -> step }
+    }
+}
 
 @Composable
 private fun rememberChartAxes(): ChartAxes = remember {
@@ -131,59 +131,27 @@ private fun rememberChartAxes(): ChartAxes = remember {
     )
 }
 
-// Immutable snapshot of the candles the chart currently renders. The candles are the visible
-// viewport only, so Vico's intrinsic y-range covers exactly what is on screen. The model
-// transactions and the axis formatter both read from a single instance, so they stay consistent
-// even while Compose recomposes with a new interval before the models are rebuilt.
-@Immutable
-private class ChartData(
-    val candles: List<Candle>,
-    val interval: Interval,
-    private val firstIndex: Int,
-) {
-    // Absolute candle indexes keep a single x unit per candle across interval changes.
-    val xValues: List<Double> = candles.indices.map { (firstIndex + it).toDouble() }
-    val volumes: List<Double> = candles.map { it.volume.toPlainString().toDouble() }
-    val directions: List<CandleDirection> = candles.map { candle ->
-        when {
-            candle.close > candle.open -> CandleDirection.BULLISH
-            candle.close < candle.open -> CandleDirection.BEARISH
-            else -> CandleDirection.NEUTRAL
-        }
-    }
-
-    // Fitted to the visible window only, so the axis rescales as the viewport pans and zooms.
-    val priceScale: PriceAxisScale = priceAxisScale(
-        low = candles.minOf { it.low },
-        high = candles.maxOf { it.high },
-    )
-
-    // Vico forbids a blank label, so out-of-range values fall back to the nearest rendered candle.
-    fun formatX(value: Double): String {
-        val index = (value.toInt() - firstIndex).coerceIn(candles.indices)
-        return formatChartTimestamp(candles[index].openTime.toEpochMilliseconds(), interval)
-    }
-}
-
 /**
- * Colours each volume bar by its candle's direction. A single series is used deliberately: Vico
- * sizes a grouped column collection from the series count, so splitting the bars into one series
- * per colour would change the column width and break alignment with the candles above.
+ * Colours each volume bar by its candle's direction. The series is the whole history, so a bar's
+ * colour is looked up by its x value (the candle's open time) and cannot be offset by the window.
+ * A single series is used deliberately: Vico sizes a grouped column collection from the series
+ * count, so splitting the bars into one series per colour would change the column width and break
+ * alignment with the candles above.
  */
 @Immutable
 private class CandleVolumeColumns(
     private val bullish: LineComponent,
     private val bearish: LineComponent,
     private val neutral: LineComponent,
-    private val directions: List<CandleDirection>,
+    private val series: ChartSeries,
 ) : ColumnCartesianLayer.ColumnProvider {
     override fun getColumn(
         entry: ColumnCartesianLayerModel.Entry,
         extraStore: ExtraStore,
-    ): LineComponent = when (directions.getOrNull(entry.x.toInt())) {
+    ): LineComponent = when (series.directionAt(entry.x)) {
         CandleDirection.BULLISH -> bullish
         CandleDirection.BEARISH -> bearish
-        CandleDirection.NEUTRAL, null -> neutral
+        CandleDirection.NEUTRAL -> neutral
     }
 
     override fun getWidestSeriesColumn(
@@ -201,9 +169,10 @@ internal fun CandleChart(candles: List<Candle>, interval: Interval, modifier: Mo
         Box(modifier = modifier)
         return
     }
-    // Vico derives the price range from the model, so the model holds only the candles inside
-    // the viewport. Panning or zooming re-slices it, which makes the range provider fit the axis
-    // to exactly what is on screen for both panes.
+    // The series carries the absolute candle times; the window only decides which candles feed
+    // Vico's y range. Panning or zooming re-slices the window, so the price axis stays fitted to
+    // exactly what is on screen for both panes.
+    val series = remember(candles, interval) { ChartSeries(candles, interval) }
     val viewportState = remember { mutableStateOf<CandleViewport?>(null) }
     val stickToEnd = remember { mutableStateOf(true) }
     LaunchedEffect(interval) {
@@ -225,18 +194,15 @@ internal fun CandleChart(candles: List<Candle>, interval: Interval, modifier: Mo
     val latestCandleCount = rememberUpdatedState(candles.size)
     val controller =
         remember { CandleChartViewportController(viewportState, stickToEnd, latestCandleCount) }
-    val chartData = remember(candles, startIndex, visibleCount, interval) {
-        ChartData(
-            candles = candles.subList(startIndex, startIndex + visibleCount),
-            interval = interval,
-            firstIndex = startIndex,
-        )
+    val window = remember(series, startIndex, visibleCount) {
+        series.window(startIndex = startIndex, count = visibleCount)
     }
     Box(modifier = modifier.candleChartGestures(controller)) {
         Column {
-            PricePane(chartData, modifier = Modifier.fillMaxWidth().weight(1f))
+            PricePane(window, series, modifier = Modifier.fillMaxWidth().weight(1f))
             VolumePane(
-                chartData,
+                window,
+                series,
                 modifier = Modifier.fillMaxWidth().height(VOLUME_PANE_HEIGHT_DP.dp),
             )
         }
@@ -244,37 +210,35 @@ internal fun CandleChart(candles: List<Candle>, interval: Interval, modifier: Mo
 }
 
 @Composable
-private fun PricePane(chartData: ChartData, modifier: Modifier) {
+private fun PricePane(window: ChartWindow, series: ChartSeries, modifier: Modifier) {
     val modelProducer = remember { CartesianChartModelProducer() }
-    LaunchedEffect(chartData) {
+    LaunchedEffect(window) {
         modelProducer.runTransaction {
             candlestickModel(
-                x = chartData.xValues,
-                opening = chartData.candles.map { it.open.toPlainString().toDouble() },
-                closing = chartData.candles.map { it.close.toPlainString().toDouble() },
-                low = chartData.candles.map { it.low.toPlainString().toDouble() },
-                high = chartData.candles.map { it.high.toPlainString().toDouble() },
+                x = window.x,
+                opening = window.opening,
+                closing = window.closing,
+                low = window.low,
+                high = window.high,
             )
-            extras { extraStore -> extraStore.putChartPriceScale(chartData.priceScale.forVico()) }
+            extras { extraStore -> extraStore.putChartPriceScale(window.priceScale.forVico()) }
         }
     }
     val axes = rememberChartAxes()
     val axisLabel = rememberClampedAxisLabel(axes.labelStyle)
     val priceFormatter = remember {
-        CartesianValueFormatter { _, value, _ -> String.format(Locale.US, "%,.2f", value) }
+        CartesianValueFormatter { _, value, _ -> formatPriceAxis(value) }
     }
-    val candleWidth = CANDLE_WIDTH_DP.dp
-    val bullish = rememberLineComponent(Fill(BuyGreen), candleWidth)
-    val bearish = rememberLineComponent(Fill(SellRed), candleWidth)
-    val neutral = rememberLineComponent(Fill(SecondaryText), candleWidth)
+    val xStep = rememberCandleXStep(series.interval)
+    val colors = rememberDirectionComponents(CANDLE_WIDTH_DP.dp)
     Box(modifier = modifier) {
         CartesianChartHost(
             chart = rememberCartesianChart(
                 rememberCandlestickCartesianLayer(
                     candleProvider = CandlestickCartesianLayer.CandleProvider.absolute(
-                        bullish = CandlestickCartesianLayer.Candle(bullish),
-                        neutral = CandlestickCartesianLayer.Candle(neutral),
-                        bearish = CandlestickCartesianLayer.Candle(bearish),
+                        bullish = CandlestickCartesianLayer.Candle(colors.bullish),
+                        neutral = CandlestickCartesianLayer.Candle(colors.neutral),
+                        bearish = CandlestickCartesianLayer.Candle(colors.bearish),
                     ),
                     candleSpacing = BAR_SPACING_DP.dp,
                     rangeProvider = SnappedPriceRange,
@@ -289,6 +253,7 @@ private fun PricePane(chartData: ChartData, modifier: Modifier) {
                     itemPlacer = rememberPriceStepPlacer(),
                     size = BaseAxis.Size.Fixed(AXIS_WIDTH_DP.dp),
                 ),
+                getXStep = xStep,
             ),
             modelProducer = modelProducer,
             modifier = Modifier.fillMaxSize(),
@@ -302,66 +267,53 @@ private fun PricePane(chartData: ChartData, modifier: Modifier) {
     }
 }
 
+/** The volume pane's date-axis placer and the two value formatters its axes read. */
+@Immutable
+private class VolumeAxisSpec(
+    val placer: DateAxisItemPlacer,
+    val dateFormatter: CartesianValueFormatter,
+    val volumeFormatter: CartesianValueFormatter,
+)
+
 @Composable
-private fun VolumePane(chartData: ChartData, modifier: Modifier) {
+private fun rememberVolumeAxisSpec(interval: Interval): VolumeAxisSpec {
+    val placer = remember(interval) { DateAxisItemPlacer(interval) }
+    val dateFormatter = remember(placer) {
+        CartesianValueFormatter { _, value, _ -> placer.format(value) }
+    }
+    val volumeFormatter = remember {
+        CartesianValueFormatter { _, value, _ -> formatVolumeAxis(value) }
+    }
+    return remember(placer, dateFormatter, volumeFormatter) {
+        VolumeAxisSpec(placer = placer, dateFormatter = dateFormatter, volumeFormatter = volumeFormatter)
+    }
+}
+
+@Composable
+private fun VolumePane(window: ChartWindow, chartSeries: ChartSeries, modifier: Modifier) {
     val modelProducer = remember { CartesianChartModelProducer() }
-    LaunchedEffect(chartData) {
+    LaunchedEffect(window) {
         modelProducer.runTransaction {
             columnModel {
-                series(x = chartData.xValues, y = chartData.volumes)
+                series(x = window.x, y = window.volume)
             }
         }
     }
-    val axes = rememberChartAxes()
-    val axisLabel = rememberClampedAxisLabel(axes.labelStyle)
-    val dateFormatter = remember(chartData) {
-        CartesianValueFormatter { _, value, _ -> chartData.formatX(value) }
-    }
-    val volumeFormatter = remember {
-        CartesianValueFormatter { _, value, _ -> formatBtcAxis(value) }
-    }
-    val barWidth = CANDLE_WIDTH_DP.dp
-    val bullish = rememberLineComponent(Fill(BuyGreen), barWidth)
-    val bearish = rememberLineComponent(Fill(SellRed), barWidth)
-    val neutral = rememberLineComponent(Fill(SecondaryText), barWidth)
-    val columns = remember(chartData.directions, bullish, bearish, neutral) {
+    val colors = rememberDirectionComponents(CANDLE_WIDTH_DP.dp)
+    val columns = remember(chartSeries, colors) {
         CandleVolumeColumns(
-            bullish = bullish,
-            bearish = bearish,
-            neutral = neutral,
-            directions = chartData.directions,
+            bullish = colors.bullish,
+            bearish = colors.bearish,
+            neutral = colors.neutral,
+            series = chartSeries,
         )
     }
     Box(modifier = modifier) {
-        CartesianChartHost(
-            chart = rememberCartesianChart(
-                rememberColumnCartesianLayer(
-                    columnProvider = columns,
-                    columnCollectionSpacing = BAR_SPACING_DP.dp,
-                    rangeProvider = remember { CartesianLayerRangeProvider.auto() },
-                ),
-                bottomAxis = HorizontalAxis.rememberBottom(
-                    line = rememberAxisLineComponent(axes.line),
-                    label = axisLabel,
-                    valueFormatter = dateFormatter,
-                    tick = rememberAxisTickComponent(axes.line),
-                    guideline = rememberAxisGuidelineComponent(axes.guideline),
-                ),
-                endAxis = VerticalAxis.rememberEnd(
-                    line = rememberAxisLineComponent(axes.line),
-                    label = axisLabel,
-                    valueFormatter = volumeFormatter,
-                    tick = rememberAxisTickComponent(axes.line),
-                    guideline = rememberAxisGuidelineComponent(axes.guideline),
-                    size = BaseAxis.Size.Fixed(AXIS_WIDTH_DP.dp),
-                ),
-            ),
+        VolumeChartHost(
             modelProducer = modelProducer,
-            modifier = Modifier.fillMaxSize(),
-            scrollState = rememberVicoScrollState(scrollEnabled = false),
-            zoomState = rememberVicoZoomState(zoomEnabled = false, initialZoom = Zoom.Content),
-            animationSpec = null,
-            initialAnimationSpec = null,
+            columns = columns,
+            axisSpec = rememberVolumeAxisSpec(chartSeries.interval),
+            xStep = rememberCandleXStep(chartSeries.interval),
         )
         Text(
             text = "Volume (BTC)",
@@ -370,6 +322,49 @@ private fun VolumePane(chartData: ChartData, modifier: Modifier) {
             modifier = Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 2.dp),
         )
     }
+}
+
+@Composable
+private fun VolumeChartHost(
+    modelProducer: CartesianChartModelProducer,
+    columns: CandleVolumeColumns,
+    axisSpec: VolumeAxisSpec,
+    xStep: (CartesianChartModel, Double, Double) -> Double,
+) {
+    val axes = rememberChartAxes()
+    val axisLabel = rememberClampedAxisLabel(axes.labelStyle)
+    CartesianChartHost(
+        chart = rememberCartesianChart(
+            rememberColumnCartesianLayer(
+                columnProvider = columns,
+                columnCollectionSpacing = BAR_SPACING_DP.dp,
+                rangeProvider = remember { CartesianLayerRangeProvider.auto() },
+            ),
+            bottomAxis = HorizontalAxis.rememberBottom(
+                line = rememberAxisLineComponent(axes.line),
+                label = axisLabel,
+                valueFormatter = axisSpec.dateFormatter,
+                tick = rememberAxisTickComponent(axes.line),
+                guideline = rememberAxisGuidelineComponent(axes.guideline),
+                itemPlacer = axisSpec.placer,
+            ),
+            endAxis = VerticalAxis.rememberEnd(
+                line = rememberAxisLineComponent(axes.line),
+                label = axisLabel,
+                valueFormatter = axisSpec.volumeFormatter,
+                tick = rememberAxisTickComponent(axes.line),
+                guideline = rememberAxisGuidelineComponent(axes.guideline),
+                size = BaseAxis.Size.Fixed(AXIS_WIDTH_DP.dp),
+            ),
+            getXStep = xStep,
+        ),
+        modelProducer = modelProducer,
+        modifier = Modifier.fillMaxSize(),
+        scrollState = rememberVicoScrollState(scrollEnabled = false),
+        zoomState = rememberVicoZoomState(zoomEnabled = false, initialZoom = Zoom.Content),
+        animationSpec = null,
+        initialAnimationSpec = null,
+    )
 }
 
 private fun Modifier.candleChartGestures(
