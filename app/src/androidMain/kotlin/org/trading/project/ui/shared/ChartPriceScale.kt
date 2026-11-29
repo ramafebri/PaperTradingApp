@@ -38,6 +38,10 @@ internal fun MutableExtraStore.putChartPriceScale(scale: VicoPriceScale) {
  * to zero and keeps the axis on the full history. Both the range and the labels read the same
  * scale, so they cannot disagree. Without a published scale (the first frame) the previous
  * padded range is used.
+ *
+ * Both the candle chart's panes use this: the price pane publishes the visible bucket's price
+ * bounds, the volume pane a zero-based scale for the same bucket. Each chart has its own model
+ * extras, so the shared key never mixes them.
  */
 internal object SnappedPriceRange : CartesianLayerRangeProvider {
     override fun getMinY(minY: Double, maxY: Double, extraStore: ExtraStore): Double =
