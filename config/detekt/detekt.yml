@@ -1,8 +1,9 @@
 # Report-only detekt configuration.
 # Existing findings are intentionally left in place; nothing here enables a gate.
 # The overrides below only remove known noise from Compose naming, from test
-# source sets, which are exempt from the project's 500-line file rule, and from
-# Compose preview files, whose sample data and @Preview functions are not
+# source sets (class size, method length and function count, which are not the
+# project's 500-line file rule - that rule applies to production and test alike),
+# and from Compose preview files, whose sample data and @Preview functions are not
 # reachable from production code. Unused-import reporting is enabled (inactive
 # by default in detekt 1.23).
 

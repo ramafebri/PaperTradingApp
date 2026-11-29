@@ -33,7 +33,7 @@ These are correctness and safety requirements, not style preferences.
 | --- | --- |
 | `sharedLogic/src/commonMain/kotlin/org/trading/project/domain/` | Models, exact-decimal math, portfolio accounting, ports. No frameworks. |
 | `sharedLogic/src/commonMain/kotlin/org/trading/project/data/` | Binance REST/WebSocket clients and parsers, repositories, SQLDelight stores. |
-| `sharedLogic/src/commonMain/kotlin/org/trading/project/session/` | `TradingSessionStore`, intents, UI state, executor, limit-order manager, eligibility. |
+| `sharedLogic/src/commonMain/kotlin/org/trading/project/session/` | `TradingSessionStore` (routing, `start()`, state exposure) and its `internal` collaborators — `SessionState`, `FillFeedback`, `TradeTicketController`, `OrderController`, `WalletController`, `ChartController`, `LiveMarketFeed`, `SessionSignals` — plus intents, UI state, executor, limit-order manager, eligibility. |
 | `sharedLogic/src/commonMain/sqldelight/` | `.sq` schema and versioned `.sqm` migrations. |
 | `sharedLogic/src/androidMain/`, `iosMain/` | Platform drivers, clocks, connectivity, networking engines, iOS session adapter. |
 | `sharedLogic/src/commonTest/` | Pure unit tests for math, parsing, validation, state. |
