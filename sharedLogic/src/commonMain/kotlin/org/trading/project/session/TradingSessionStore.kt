@@ -14,9 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,7 +49,6 @@ import org.trading.project.domain.port.TickerRemoteSource
 import org.trading.project.domain.port.WalletStore
 
 private val EQUITY_SERIES_CHECK_INTERVAL = 60.seconds
-private val FILL_BANNER_DURATION = 3.seconds
 private const val UTC_DAY_MILLIS = 86_400_000L
 
 class TradingSessionStore(
@@ -70,13 +67,10 @@ class TradingSessionStore(
     private val orderBookSource: OrderBookSource,
     private val limitOrderManager: LimitOrderManager,
 ) {
-    private val mutableState = MutableStateFlow(AppUiState())
-    val state: StateFlow<AppUiState> = mutableState.asStateFlow()
+    private val sessionState = SessionState()
+    val state: StateFlow<AppUiState> = sessionState.state
 
-    /** Every state mutation re-derives the portfolio from the resulting wallet and quotes. */
-    private fun update(block: (AppUiState) -> AppUiState) {
-        mutableState.update { block(it).withDerivedPortfolio() }
-    }
+    private val fillFeedback = FillFeedback(scope, sessionState)
 
     private val mutableLimitOrderFills = MutableSharedFlow<Trade>(
         extraBufferCapacity = 16,
@@ -93,7 +87,6 @@ class TradingSessionStore(
     private var tradeJob: Job? = null
     private var equitySeriesJob: Job? = null
     private var equityBootstrapJob: Job? = null
-    private var fillDismissJob: Job? = null
     private var orderBookJob: Job? = null
     private val equitySeriesMutex = Mutex()
     private var lastSeriesDay: Long? = null
@@ -115,8 +108,8 @@ class TradingSessionStore(
             connectivityObserver.isConnected
                 .distinctUntilChanged()
                 .collect { isConnected ->
-                    update { it.copy(hasInternetConnection = isConnected) }
-                    if (!wasConnected && isConnected && mutableState.value.foreground) {
+                    sessionState.update { it.copy(hasInternetConnection = isConnected) }
+                    if (!wasConnected && isConnected && sessionState.current.foreground) {
                         refreshAllData()
                     }
                     wasConnected = isConnected
@@ -126,19 +119,19 @@ class TradingSessionStore(
             walletStore.initialize(clock.now())
             launch { refreshEquitySeries(refreshCandles = true) }
             walletStore.observeWallet().collect { wallet ->
-                update { it.copy(wallet = wallet) }
+                sessionState.update { it.copy(wallet = wallet) }
             }
         }
         scope.launch { loadLedger() }
         scope.launch {
             walletStore.observeTrades().collect { trades ->
                 val yearStart = yearToDateStart(clock.now(), TimeZone.currentSystemDefault())
-                update { it.copy(ytdStats = TradeStatistics.yearToDate(trades, yearStart)) }
+                sessionState.update { it.copy(ytdStats = TradeStatistics.yearToDate(trades, yearStart)) }
             }
         }
         scope.launch {
             limitOrderManager.openOrders.collect { orders ->
-                update { it.copy(openOrders = orders) }
+                sessionState.update { it.copy(openOrders = orders) }
             }
         }
         scope.launch {
@@ -146,7 +139,7 @@ class TradingSessionStore(
                 connectedSession = null
                 lastKlineSnapshot = null
                 lastOrderBookMark.value = null
-                update {
+                sessionState.update {
                     it.copy(
                         foreground = active,
                         livePrice = null,
@@ -166,7 +159,7 @@ class TradingSessionStore(
                     startFreshnessTimer()
                     startEquitySeries()
                     startOrderBook()
-                    selectInterval(mutableState.value.selectedInterval)
+                    selectInterval(sessionState.current.selectedInterval)
                     scope.launch { refreshEquitySeries(refreshCandles = true) }
                 }
             }
@@ -181,7 +174,7 @@ class TradingSessionStore(
         chartJob?.cancel()
         startLivePrices()
         startTicker()
-        selectInterval(mutableState.value.selectedInterval)
+        selectInterval(sessionState.current.selectedInterval)
         scope.launch {
             loadLedger()
             refreshEquitySeries(refreshCandles = true)
@@ -233,12 +226,12 @@ class TradingSessionStore(
     private fun dispatchOrderIntent(intent: AppIntent) {
         when (intent) {
             AppIntent.SubmitOrder -> submitOrder()
-            AppIntent.RetryChart -> selectInterval(mutableState.value.selectedInterval)
+            AppIntent.RetryChart -> selectInterval(sessionState.current.selectedInterval)
             AppIntent.LoadMoreLedger -> loadMoreLedger()
-            AppIntent.DismissMessage -> update { it.copy(message = null, lastFill = null) }
+            AppIntent.DismissMessage -> sessionState.update { it.copy(message = null, lastFill = null) }
             AppIntent.DismissTradeFeedback -> {
-                fillDismissJob?.cancel()
-                update { it.copy(inputError = null, message = null, lastFill = null) }
+                fillFeedback.cancelDismiss()
+                sessionState.update { it.copy(inputError = null, message = null, lastFill = null) }
             }
             else -> Unit
         }
@@ -248,10 +241,10 @@ class TradingSessionStore(
         when (intent) {
             is AppIntent.TopUpAmountChanged -> updateTopUpAmount(intent.value)
             AppIntent.ConfirmTopUp -> confirmTopUp()
-            AppIntent.DismissTopUp -> update { it.copy(topUpAmountInput = "") }
+            AppIntent.DismissTopUp -> sessionState.update { it.copy(topUpAmountInput = "") }
             is AppIntent.WithdrawAmountChanged -> updateWithdrawAmount(intent.value)
             AppIntent.ConfirmWithdraw -> confirmWithdraw()
-            AppIntent.DismissWithdraw -> update { it.copy(withdrawAmountInput = "") }
+            AppIntent.DismissWithdraw -> sessionState.update { it.copy(withdrawAmountInput = "") }
             else -> Unit
         }
     }
@@ -272,8 +265,8 @@ class TradingSessionStore(
     }
 
     private fun selectSide(side: OrderSide) {
-        fillDismissJob?.cancel()
-        update {
+        fillFeedback.cancelDismiss()
+        sessionState.update {
             it.copy(
                 selectedSide = side,
                 lastFill = null,
@@ -288,8 +281,8 @@ class TradingSessionStore(
     }
 
     private fun selectOrderType(orderType: OrderType) {
-        fillDismissJob?.cancel()
-        update {
+        fillFeedback.cancelDismiss()
+        sessionState.update {
             it.copy(
                 selectedOrderType = orderType,
                 amountInput = "",
@@ -307,7 +300,7 @@ class TradingSessionStore(
 
     private fun loadMoreLedger() {
         scope.launch {
-            val current = mutableState.value
+            val current = sessionState.current
             val cursor = current.ledgerNextBeforeId ?: return@launch
             if (!current.ledgerLoading) loadLedger(cursor)
         }
@@ -317,7 +310,7 @@ class TradingSessionStore(
         chartJob?.cancel()
         // Clear the old candles in the same update that selects the interval: the chart must never
         // be built from one interval's candles under another interval's axis rules.
-        update {
+        sessionState.update {
             it.copy(
                 selectedInterval = interval,
                 candles = emptyList(),
@@ -328,14 +321,14 @@ class TradingSessionStore(
         }
         chartJob = scope.launch {
             val cached = marketRepository.cached(interval)
-            if (mutableState.value.selectedInterval != interval) return@launch
-            update { it.copy(candles = cached?.candles.orEmpty(), chartCached = cached != null) }
+            if (sessionState.current.selectedInterval != interval) return@launch
+            sessionState.update { it.copy(candles = cached?.candles.orEmpty(), chartCached = cached != null) }
             val result = marketRepository.refresh(interval)
-            if (mutableState.value.selectedInterval != interval) return@launch
+            if (sessionState.current.selectedInterval != interval) return@launch
             result.onSuccess { refreshed ->
-                update { it.copy(candles = refreshed?.candles.orEmpty(), chartLoading = false, chartCached = false) }
+                sessionState.update { it.copy(candles = refreshed?.candles.orEmpty(), chartLoading = false, chartCached = false) }
             }.onFailure { error ->
-                update { it.copy(chartLoading = false, chartError = userMessage(error)) }
+                sessionState.update { it.copy(chartLoading = false, chartError = userMessage(error)) }
             }
         }
     }
@@ -348,12 +341,12 @@ class TradingSessionStore(
                         connectedSession = update.sessionId
                         lastLiveCandle = null
                         lastKlineSnapshot = null
-                        update { it.copy(connected = true, livePrice = null) }
+                        sessionState.update { it.copy(connected = true, livePrice = null) }
                     }
                     PriceUpdate.Disconnected -> {
                         connectedSession = null
                         lastKlineSnapshot = null
-                        update { it.copy(connected = false, livePrice = null) }
+                        sessionState.update { it.copy(connected = false, livePrice = null) }
                     }
                     is PriceUpdate.Tick -> {
                         lastKlineSnapshot = update.snapshot
@@ -370,7 +363,7 @@ class TradingSessionStore(
 
     private fun acceptTick(snapshot: PriceSnapshot) {
         val fresh = snapshot.freshnessMark.elapsedNow() <= ExecutionEligibility.FRESHNESS_THRESHOLD
-        update {
+        sessionState.update {
             it.copy(
                 livePrice = snapshot.takeIf { fresh },
                 displayQuote = ValuationQuote(snapshot.price, snapshot.receivedAt),
@@ -384,8 +377,8 @@ class TradingSessionStore(
         tradeJob = scope.launch {
             tradePrices.collect { update ->
                 when (update) {
-                    is TradeUpdate.Connected -> mutableState.update { it.copy(tradesConnected = true) }
-                    TradeUpdate.Disconnected -> mutableState.update {
+                    is TradeUpdate.Connected -> sessionState.updateRaw { it.copy(tradesConnected = true) }
+                    TradeUpdate.Disconnected -> sessionState.updateRaw {
                         it.copy(tradesConnected = false, recentTrades = emptyList())
                     }
                     is TradeUpdate.Tick -> acceptTradeTick(update.tick)
@@ -400,7 +393,7 @@ class TradingSessionStore(
             receivedAt = tick.receivedAt,
             freshnessMark = tick.freshnessMark,
         )
-        update { state ->
+        sessionState.update { state ->
             val withPrint = state.copy(
                 recentTrades = listOf(tick) + state.recentTrades.take(AppUiState.TRADE_TAPE_LIMIT - 1),
             )
@@ -423,13 +416,9 @@ class TradingSessionStore(
         val fills = limitOrderManager.onTradeTick(tick)
         if (fills.isEmpty()) return
         val last = fills.last()
-        update { it.copy(lastFill = last, ledger = fills.reversed() + it.ledger) }
+        sessionState.update { it.copy(lastFill = last, ledger = fills.reversed() + it.ledger) }
         fills.forEach { mutableLimitOrderFills.emit(it) }
-        fillDismissJob?.cancel()
-        fillDismissJob = scope.launch {
-            delay(FILL_BANNER_DURATION)
-            update { it.copy(lastFill = null) }
-        }
+        fillFeedback.scheduleDismiss()
     }
 
     private suspend fun persistCompletedLiveCandle(candle: Candle) {
@@ -445,7 +434,7 @@ class TradingSessionStore(
             while (true) {
                 delay(ExecutionEligibility.REEVALUATION_INTERVAL)
                 val bookIdle = lastOrderBookMark.value?.elapsedNow()
-                update { state ->
+                sessionState.update { state ->
                     val expired = state.livePrice?.freshnessMark?.elapsedNow()
                         ?.let { it > ExecutionEligibility.FRESHNESS_THRESHOLD } == true
                     val priced = if (expired) state.copy(livePrice = null) else state
@@ -465,8 +454,8 @@ class TradingSessionStore(
         tickerJob = scope.launch {
             while (true) {
                 recoverOperation { tickerSource.statistics() }
-                    .onSuccess { ticker -> update { it.copy(ticker = ticker, tickerStale = false) } }
-                    .onFailure { update { it.copy(tickerStale = true) } }
+                    .onSuccess { ticker -> sessionState.update { it.copy(ticker = ticker, tickerStale = false) } }
+                    .onFailure { sessionState.update { it.copy(tickerStale = true) } }
                 delay(60.seconds)
             }
         }
@@ -490,11 +479,11 @@ class TradingSessionStore(
                 when (update) {
                     is OrderBookUpdate.Snapshot -> {
                         lastOrderBookMark.value = TimeSource.Monotonic.markNow()
-                        update { it.copy(orderBookState = OrderBookState.Ready(update.orderBook)) }
+                        sessionState.update { it.copy(orderBookState = OrderBookState.Ready(update.orderBook)) }
                     }
                     OrderBookUpdate.Disconnected -> {
                         lastOrderBookMark.value = null
-                        update { it.copy(orderBookState = OrderBookState.Loading) }
+                        sessionState.update { it.copy(orderBookState = OrderBookState.Loading) }
                     }
                 }
             }
@@ -505,20 +494,20 @@ class TradingSessionStore(
         equitySeriesMutex.withLock {
             if (refreshCandles) recoverOperation { marketRepository.refresh(Interval.ONE_DAY) }
             val now = clock.now()
-            val currentPrice = mutableState.value.livePrice?.price
+            val currentPrice = sessionState.current.livePrice?.price
             val started = recoverOperation { equitySeriesStore.rebuild(now, currentPrice) }.getOrDefault(false)
             val points = recoverOperation { equitySeriesStore.series(yearToDateStart(now, TimeZone.UTC)) }
                 .getOrDefault(emptyList())
             seriesStartRecorded = seriesStartRecorded || started
             lastSeriesDay = utcDay(now)
-            update { it.copy(equitySeries = EquitySeries(points)) }
+            sessionState.update { it.copy(equitySeries = EquitySeries(points)) }
         }
     }
 
     private fun utcDay(instant: Instant): Long = instant.toEpochMilliseconds() / UTC_DAY_MILLIS
 
     private fun updateAmount(value: String) {
-        val state = mutableState.value
+        val state = sessionState.current
         if (state.selectedOrderType == OrderType.LIMIT) {
             updateLimitAmount(value)
             return
@@ -534,12 +523,12 @@ class TradingSessionStore(
             balance != null && parsed > balance -> "Insufficient ${if (side == OrderSide.BUY) "USD" else "BTC"} balance"
             else -> null
         }
-        fillDismissJob?.cancel()
-        update { it.copy(amountInput = normalized, inputError = error, lastFill = null, message = null) }
+        fillFeedback.cancelDismiss()
+        sessionState.update { it.copy(amountInput = normalized, inputError = error, lastFill = null, message = null) }
     }
 
     private fun updateLimitAmount(value: String) {
-        val state = mutableState.value
+        val state = sessionState.current
         val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
         if (!TradeMath.acceptsBtcAmountInput(normalized)) return
         val quantity = normalized.takeIf { it.isNotEmpty() }?.let { TradeMath.parseBtcAmount(it) }
@@ -553,8 +542,8 @@ class TradingSessionStore(
             isBuy -> quantity != null && price != null && usdBalance != null && quantity * price > usdBalance
             else -> quantity != null && btcBalance != null && quantity > btcBalance
         }
-        fillDismissJob?.cancel()
-        update {
+        fillFeedback.cancelDismiss()
+        sessionState.update {
             it.copy(
                 amountInput = normalized,
                 inputError = null,
@@ -570,9 +559,9 @@ class TradingSessionStore(
     private fun updatePrice(value: String) {
         val normalized = normalizeInput(value)
         val parsed = parseOptionalAmount(normalized)
-        fillDismissJob?.cancel()
+        fillFeedback.cancelDismiss()
 
-        val state = mutableState.value
+        val state = sessionState.current
         val quantity = parseOptionalBtc(state.amountInput)
         val total = parseOptionalAmount(state.totalInput)
         val (newAmount, newTotal) = resolvePriceInputs(state, parsed, quantity, total)
@@ -582,7 +571,7 @@ class TradingSessionStore(
             price = parsed,
             wallet = state.wallet,
         )
-        update {
+        sessionState.update {
             it.copy(
                 priceInput = normalized,
                 priceInputError = null,
@@ -636,7 +625,7 @@ class TradingSessionStore(
     }
 
     private fun updateTotal(value: String) {
-        val state = mutableState.value
+        val state = sessionState.current
         val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
         if (!TradeMath.acceptsUsdAmountInput(normalized)) return
         val total = normalized.takeIf { it.isNotEmpty() }?.let { TradeMath.parseAmount(it) }
@@ -651,8 +640,8 @@ class TradingSessionStore(
             else -> total != null && price != null && btcBalance != null &&
                 TradeMath.limitQuantity(total, price) > btcBalance
         }
-        fillDismissJob?.cancel()
-        update {
+        fillFeedback.cancelDismiss()
+        sessionState.update {
             it.copy(
                 totalInput = normalized,
                 totalInputError = null,
@@ -676,7 +665,7 @@ class TradingSessionStore(
     }
 
     private fun applyPreset(preset: AmountPreset) {
-        val state = mutableState.value
+        val state = sessionState.current
         val wallet = state.wallet ?: return
         if (state.selectedOrderType == OrderType.LIMIT) {
             applyLimitPreset(state, preset, wallet)
@@ -695,7 +684,7 @@ class TradingSessionStore(
     }
 
     private fun submitOrder() {
-        if (mutableState.value.selectedOrderType == OrderType.LIMIT) {
+        if (sessionState.current.selectedOrderType == OrderType.LIMIT) {
             submitLimitOrder()
         } else {
             submitMarketOrder()
@@ -703,7 +692,7 @@ class TradingSessionStore(
     }
 
     private fun submitMarketOrder() {
-        val state = mutableState.value
+        val state = sessionState.current
         if (state.submitting) return
         val amount = parseInputAmount(state.amountInput, state.selectedSide) ?: return
         val unit = when (state.selectedSide) {
@@ -711,11 +700,11 @@ class TradingSessionStore(
             OrderSide.SELL -> AmountUnit.BTC
         }
         val request = OrderRequest(orderIdGenerator(), state.selectedSide, amount, unit)
-        update { it.copy(submitting = true, message = null) }
+        sessionState.update { it.copy(submitting = true, message = null) }
         scope.launch {
             executor.execute(request)
                 .onSuccess { trade ->
-                    update {
+                    sessionState.update {
                         it.copy(
                             submitting = false,
                             lastFill = trade,
@@ -723,27 +712,23 @@ class TradingSessionStore(
                             ledger = listOf(trade) + it.ledger,
                         )
                     }
-                    fillDismissJob?.cancel()
-                    fillDismissJob = scope.launch {
-                        delay(FILL_BANNER_DURATION)
-                        update { it.copy(lastFill = null) }
-                    }
+                    fillFeedback.scheduleDismiss()
                 }
-                .onFailure { error -> update { it.copy(submitting = false, message = userMessage(error)) } }
+                .onFailure { error -> sessionState.update { it.copy(submitting = false, message = userMessage(error)) } }
         }
     }
 
     private fun submitLimitOrder() {
-        val state = mutableState.value
+        val state = sessionState.current
         if (state.submitting) return
         val price = TradeMath.parseAmount(state.priceInput) ?: return
         val quantity = TradeMath.parseBtcAmount(state.amountInput) ?: return
         val request = LimitOrderRequest(orderIdGenerator(), state.selectedSide, price, quantity)
-        update { it.copy(submitting = true, message = null) }
+        sessionState.update { it.copy(submitting = true, message = null) }
         scope.launch {
             limitOrderManager.place(request)
                 .onSuccess {
-                    update {
+                    sessionState.update {
                         it.copy(
                             submitting = false,
                             amountInput = "",
@@ -754,33 +739,33 @@ class TradingSessionStore(
                         )
                     }
                 }
-                .onFailure { error -> update { it.copy(submitting = false, message = userMessage(error)) } }
+                .onFailure { error -> sessionState.update { it.copy(submitting = false, message = userMessage(error)) } }
         }
     }
 
     private fun cancelLimitOrder(localOrderId: String) {
         scope.launch {
             limitOrderManager.cancel(localOrderId)
-                .onFailure { error -> update { it.copy(message = userMessage(error)) } }
+                .onFailure { error -> sessionState.update { it.copy(message = userMessage(error)) } }
         }
     }
 
     private fun cancelAllLimitOrders() {
         scope.launch {
             limitOrderManager.cancelAll()
-                .onFailure { error -> update { it.copy(message = userMessage(error)) } }
+                .onFailure { error -> sessionState.update { it.copy(message = userMessage(error)) } }
         }
     }
 
     private fun openModifyOrder(localOrderId: String) {
-        val order = mutableState.value.openOrders.find { it.localOrderId == localOrderId } ?: return
-        update {
+        val order = sessionState.current.openOrders.find { it.localOrderId == localOrderId } ?: return
+        sessionState.update {
             it.copy(
                 modifyOrderId = localOrderId,
                 modifyPriceInput = order.limitPrice.toPlainString(),
                 modifyQuantityInput = order.quantity.toPlainString(),
                 // The USD input filter accepts at most 2 decimals, while usdValue is the
-                // unrounded price × quantity. Seeding the raw product would make every
+                // unrounded price Ã— quantity. Seeding the raw product would make every
                 // edit (including backspace) fail validation and leave the field frozen.
                 modifyTotalInput = TradeMath.displayUsd(order.usdValue),
                 modifySubmitting = false,
@@ -790,7 +775,7 @@ class TradingSessionStore(
     }
 
     private fun dismissModifyOrder() {
-        update {
+        sessionState.update {
             it.copy(
                 modifyOrderId = null,
                 modifyPriceInput = "",
@@ -805,10 +790,10 @@ class TradingSessionStore(
     private fun updateModifyPrice(value: String) {
         val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
         val parsed = normalized.takeIf { it.isNotEmpty() }?.let { TradeMath.parseAmount(it) }
-        val state = mutableState.value
+        val state = sessionState.current
         val quantity = state.modifyQuantityInput.takeIf { it.isNotEmpty() }?.let { TradeMath.parseBtcAmount(it) }
         val newTotal = if (quantity != null && parsed != null) TradeMath.limitTotal(quantity, parsed).toPlainString() else state.modifyTotalInput
-        update {
+        sessionState.update {
             it.copy(
                 modifyPriceInput = normalized,
                 modifyTotalInput = newTotal,
@@ -821,10 +806,10 @@ class TradingSessionStore(
         val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
         if (!TradeMath.acceptsBtcAmountInput(normalized)) return
         val parsed = normalized.takeIf { it.isNotEmpty() }?.let { TradeMath.parseBtcAmount(it) }
-        val state = mutableState.value
+        val state = sessionState.current
         val price = state.modifyPriceInput.takeIf { it.isNotEmpty() }?.let { TradeMath.parseAmount(it) }
         val newTotal = if (parsed != null && price != null) TradeMath.limitTotal(parsed, price).toPlainString() else state.modifyTotalInput
-        update {
+        sessionState.update {
             it.copy(
                 modifyQuantityInput = normalized,
                 modifyTotalInput = newTotal,
@@ -837,10 +822,10 @@ class TradingSessionStore(
         val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
         if (!TradeMath.acceptsUsdAmountInput(normalized)) return
         val parsed = normalized.takeIf { it.isNotEmpty() }?.let { TradeMath.parseAmount(it) }
-        val state = mutableState.value
+        val state = sessionState.current
         val price = state.modifyPriceInput.takeIf { it.isNotEmpty() }?.let { TradeMath.parseAmount(it) }
         val newQuantity = if (parsed != null && price != null) TradeMath.limitQuantity(parsed, price).toPlainString() else state.modifyQuantityInput
-        update {
+        sessionState.update {
             it.copy(
                 modifyTotalInput = normalized,
                 modifyQuantityInput = newQuantity,
@@ -850,7 +835,7 @@ class TradingSessionStore(
     }
 
     private fun applyModifyPreset(preset: AmountPreset) {
-        val state = mutableState.value
+        val state = sessionState.current
         val wallet = state.wallet ?: return
         val order = state.openOrders.find { it.localOrderId == state.modifyOrderId } ?: return
         val fraction = divide34(Decimal.fromLong(preset.numerator), Decimal.fromLong(preset.denominator))
@@ -867,20 +852,20 @@ class TradingSessionStore(
     }
 
     private fun confirmModifyOrder() {
-        val state = mutableState.value
+        val state = sessionState.current
         if (state.modifySubmitting) return
         val orderId = state.modifyOrderId ?: return
         val order = state.openOrders.find { it.localOrderId == orderId } ?: return
         val price = TradeMath.parseAmount(state.modifyPriceInput) ?: return
         val quantity = TradeMath.parseBtcAmount(state.modifyQuantityInput) ?: return
-        update { it.copy(modifySubmitting = true, modifyError = null) }
+        sessionState.update { it.copy(modifySubmitting = true, modifyError = null) }
         scope.launch {
             limitOrderManager.cancel(orderId)
                 .onSuccess {
                     val request = LimitOrderRequest(orderIdGenerator(), order.side, price, quantity)
                     limitOrderManager.place(request)
                         .onSuccess {
-                            update {
+                            sessionState.update {
                                 it.copy(
                                     modifyOrderId = null,
                                     modifyPriceInput = "",
@@ -892,11 +877,11 @@ class TradingSessionStore(
                             }
                         }
                         .onFailure { error ->
-                            update { it.copy(modifySubmitting = false, modifyError = userMessage(error)) }
+                            sessionState.update { it.copy(modifySubmitting = false, modifyError = userMessage(error)) }
                         }
                 }
                 .onFailure { error ->
-                    update { it.copy(modifySubmitting = false, modifyError = userMessage(error)) }
+                    sessionState.update { it.copy(modifySubmitting = false, modifyError = userMessage(error)) }
                 }
         }
     }
@@ -904,52 +889,52 @@ class TradingSessionStore(
     private fun updateTopUpAmount(value: String) {
         val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
         if (!TradeMath.acceptsUsdAmountInput(normalized)) return
-        update { it.copy(topUpAmountInput = normalized) }
+        sessionState.update { it.copy(topUpAmountInput = normalized) }
     }
 
     private fun confirmTopUp() {
-        val state = mutableState.value
+        val state = sessionState.current
         if (!state.canConfirmTopUp) return
         val amount = TradeMath.parseAmount(state.topUpAmountInput) ?: return
-        update { it.copy(topUpSubmitting = true, message = null) }
+        sessionState.update { it.copy(topUpSubmitting = true, message = null) }
         scope.launch {
             runCatching { walletStore.topUpUsd(amount, clock.now(), "cash-${orderIdGenerator()}") }
                 .onSuccess { wallet ->
-                    update {
+                    sessionState.update {
                         it.copy(topUpSubmitting = false, topUpAmountInput = "", message = null)
                     }
                 }
-                .onFailure { error -> update { it.copy(topUpSubmitting = false, message = userMessage(error)) } }
+                .onFailure { error -> sessionState.update { it.copy(topUpSubmitting = false, message = userMessage(error)) } }
         }
     }
 
     private fun updateWithdrawAmount(value: String) {
         val normalized = if (value.startsWith('.')) "0${value.drop(1)}" else value
         if (!TradeMath.acceptsUsdAmountInput(normalized)) return
-        update { it.copy(withdrawAmountInput = normalized, message = null) }
+        sessionState.update { it.copy(withdrawAmountInput = normalized, message = null) }
     }
 
     private fun confirmWithdraw() {
-        val state = mutableState.value
+        val state = sessionState.current
         if (!state.canConfirmWithdraw) return
         val amount = TradeMath.parseAmount(state.withdrawAmountInput) ?: return
-        update { it.copy(withdrawSubmitting = true, message = null) }
+        sessionState.update { it.copy(withdrawSubmitting = true, message = null) }
         scope.launch {
             runCatching { walletStore.withdrawUsd(amount, clock.now(), "cash-${orderIdGenerator()}") }
                 .onSuccess { wallet ->
-                    update {
+                    sessionState.update {
                         it.copy(withdrawSubmitting = false, withdrawAmountInput = "", message = null)
                     }
                 }
-                .onFailure { error -> update { it.copy(withdrawSubmitting = false, message = userMessage(error)) } }
+                .onFailure { error -> sessionState.update { it.copy(withdrawSubmitting = false, message = userMessage(error)) } }
         }
     }
 
     private suspend fun loadLedger(before: Long? = null) {
-        update { it.copy(ledgerLoading = true, ledgerError = null) }
+        sessionState.update { it.copy(ledgerLoading = true, ledgerError = null) }
         recoverOperation { walletStore.ledgerPage(before) }
-            .onSuccess { page -> update { it.copy(ledger = if (before == null) page.trades else it.ledger + page.trades, ledgerNextBeforeId = page.nextBeforeLedgerId, ledgerLoading = false) } }
-            .onFailure { error -> update { it.copy(ledgerLoading = false, ledgerError = userMessage(error)) } }
+            .onSuccess { page -> sessionState.update { it.copy(ledger = if (before == null) page.trades else it.ledger + page.trades, ledgerNextBeforeId = page.nextBeforeLedgerId, ledgerLoading = false) } }
+            .onFailure { error -> sessionState.update { it.copy(ledgerLoading = false, ledgerError = userMessage(error)) } }
     }
 
     private fun mergeCandle(candles: List<Candle>, snapshot: PriceSnapshot) =
