@@ -26,7 +26,8 @@ single dollar at risk.
 | [![Market screen](screenshots/thumbs/MarketScreen.png)](screenshots/MarketScreen.png) | [![Trade screen](screenshots/thumbs/TradeScreen.png)](screenshots/TradeScreen.png) | [![Portfolio screen](screenshots/thumbs/PortfolioScreen.png)](screenshots/PortfolioScreen.png) | [![History screen](screenshots/thumbs/HistoryScreen.png)](screenshots/HistoryScreen.png) |
 | **Live market** — price, chart, order book | **Order entry** — market and limit orders | **Performance** — equity, balances, PnL | **Ledger** — every fill, in order |
 
-*Click any screenshot to open the full-size image.*
+*Click any screenshot to open the full-size image. Top Up and Withdraw are reached from the
+Portfolio header and are not pictured.*
 
 ---
 
@@ -59,14 +60,14 @@ real product.
 |---|---|
 | **Product stage** | Pre-launch: working Android simulator |
 | **Accounts** | Single local wallet; no sign-up, cloud sync, or multi-user support yet |
-| **Platform** | Android only for now |
+| **Platform** | Android simulator; minimal read-only iOS shell over the shared core |
 | **Market** | Retail crypto education, trading practice, and strategy validation |
 | **Model** | To validate: consumer subscription, B2B white-label, community layer |
 | **Data** | Binance public spot market data — no account, no API key, no authenticated endpoint |
 | **Order types** | Market and limit orders |
 | **Accounting** | Exact 34-digit decimal math, average-cost basis, realized/unrealized PnL |
 | **Reliability** | Offline cache, reconnect backoff, freshness gating, atomic persistence, migrations |
-| **Validation** | 148 automated tests; 81.7% line coverage on the shared trading core |
+| **Validation** | 281 automated tests; 86.1% line coverage on the shared trading core |
 | **License** | Apache 2.0 — open source |
 
 ---
@@ -154,7 +155,8 @@ receive time, and commit time. The ledger is append-only, protected by database 
 
 ### 5. Native Android UX, shared trading core
 
-The trading rules live in one Kotlin core module. Android renders them with Jetpack Compose; the UI
+The trading rules live in one Kotlin core module. Android renders them with Jetpack Compose; a
+minimal SwiftUI shell on iOS observes the same session for read-only price and balances. The UI
 dispatches intents and never reimplements business logic. That separation keeps the domain testable
 and gives the product a clean path to new features.
 
@@ -166,9 +168,10 @@ and gives the product a clean path to new features.
 
 1. **Open the app → Market.** A live BTC/USD price, the 24-hour change, 24-hour high/low and
    BTC/USD volume, six chart intervals (`1m`, `15m`, `1h`, `1d`, `1w`, `1M`), a candlestick chart,
-   and live order-book depth.
+   live order-book depth, and an aggregate-trade tape.
 2. **Tap Buy or Sell → Trade.** Choose a market or limit order, enter a USD or BTC amount, or use
-   25% / 50% / 75% / Max presets. Limit orders derive quantity, price, and total from each other.
+   25% / 50% / Max presets. Limit orders derive quantity, price, and total from each other, and the
+   modify-order sheet also offers 75%.
 3. **Review and execute.** Market orders fill at the captured live tick with zero fees and zero
    slippage (the current model). Limit orders reserve funds and fill when a fresh aggregate trade
    crosses the limit, at the limit price.
@@ -193,17 +196,17 @@ and gives the product a clean path to new features.
 
 | Area | Shipped |
 |---|---|
-| Market data | Live kline + aggTrade WebSockets, REST candles, 24h stats, depth snapshots + deltas |
+| Market data | Live kline + aggTrade WebSockets, REST candles, 24h stats, partial-book depth snapshots, trade tape |
 | Charting | Candlestick chart with scroll/zoom, six intervals, cached fallback |
 | Order entry | Market & limit, buy/sell, USD/BTC/total inputs, presets, inline validation |
 | Execution | 10-second freshness gate, session identity, idempotent submission, atomic commit |
 | Limit orders | Reservation accounting, live cross detection, modify, cancel, cancel all |
-| Portfolio | Total value, balances, reserved funds, average entry, realized/unrealized PnL |
+| Portfolio | Total value, balances, reserved funds, average entry, realized/unrealized PnL, unrealized PnL % of cost basis |
 | Analytics | Year-to-date equity curve, YTD order count, volume, win rate |
 | History | Paginated ledger, buy/sell filters, empty states |
 | Cash management | Simulated USD top-up and withdrawal with idempotency keys |
 | Reliability | Offline banner, stale-price states, reconnect backoff, restart recovery |
-| Platform | Android Compose app (full simulator) |
+| Platform | Android Compose app (full simulator); read-only iOS shell |
 | Background | Android foreground service for live trade streaming and limit fills |
 
 ---
@@ -230,7 +233,7 @@ flowchart TB
     subgraph Feeds["Binance public market data · no credentials"]
         K[Kline WebSocket]
         T[Aggregate-trade WebSocket]
-        D[Depth WebSocket + REST snapshot]
+        D[Depth partial-book WebSocket]
         R[REST candles · 24h stats]
     end
 
@@ -312,11 +315,12 @@ Adding a new Firebase product: add its module without a version next to `firebas
 
 ## Engineering quality
 
-- **148 automated tests** across the shared core, Android host integration suites, and Android app.
+- **281 automated tests** across the shared core, Android host integration suites, and Android app
+  (the two iOS driver tests run only on macOS/Xcode).
 - **Integration suites run the real SQLDelight schema** against a JVM SQLite driver, real stores,
   repositories, executor, limit-order manager, and session; only network feeds, the clock, and
   foreground signals are test doubles.
-- **81.7% line coverage** on `sharedLogic` (4.7% on `app`, 47.9% merged) — no coverage gate yet.
+- **86.1% line coverage** on `sharedLogic` (12.1% on `app`, 44.1% merged) — no coverage gate yet.
 - **Deterministic accounting tests** for 34-digit division, Max-sell dust, direct cost-basis
   relief, stale-price valuation, idempotent retries, and restored order identifiers.
 - **Market-data contract tests** for malformed payloads, conflicting duplicates, sequence gaps,
@@ -375,6 +379,17 @@ PaperTradingApp is a simulator, not a brokerage, and is not financial advice.
 
 On Windows, use `gradlew.bat` instead of `./gradlew`.
 
+### iOS
+
+The SwiftUI shell is read-only and requires macOS with Xcode. Open `iosApp/iosApp.xcodeproj`, or
+compile the shared framework from Gradle on any host:
+
+```bash
+./gradlew :sharedLogic:compileKotlinIosSimulatorArm64
+```
+
+Trading and the full terminal are Android-only today.
+
 ### Quality reports (report-only)
 
 ```bash
@@ -393,9 +408,9 @@ Reports land in:
 - Compose stability: `app/build/reports/compose/` (reports) and
   `app/build/metrics/compose/` (metrics)
 - Kover HTML: `sharedLogic/build/reports/kover/html/index.html`,
-  `app/build/reports/kover/htmlDebug/index.html`, merged in `build/reports/kover/html/index.html`
+  `app/build/reports/kover/html/index.html`, merged in `build/reports/kover/html/index.html`
 - Kover XML: `sharedLogic/build/reports/kover/report.xml`,
-  `app/build/reports/kover/reportDebug.xml`, merged in `build/reports/kover/report.xml`
+  `app/build/reports/kover/report.xml`, merged in `build/reports/kover/report.xml`
 
 The merged Kover report excludes generated SQLDelight classes.
 
@@ -414,6 +429,7 @@ PaperTradingApp/
 ├── app/
 │   ├── google-services.json   Firebase client config (package org.trading.project)
 │   └── src/androidMain/       Compose screens, theme, Koin wiring, foreground service
+├── iosApp/                    SwiftUI shell over the shared session (read-only)
 ├── screenshots/               App screenshots used in this README
 ├── openspec/                  Product and engineering specifications
 └── gradle/libs.versions.toml  Central dependency and plugin versions
@@ -426,7 +442,7 @@ Key entry points:
 - `sharedLogic/.../session/LimitOrderManager.kt` — reservation, matching, cancel/modify
 - `sharedLogic/.../domain/math/` — exact decimal accounting and PnL
 - `sharedLogic/.../data/persistence/` — atomic SQLDelight stores
-- `app/.../ui/` — the four-screen Compose terminal
+- `app/.../ui/` — the Compose terminal screens
 
 ---
 
