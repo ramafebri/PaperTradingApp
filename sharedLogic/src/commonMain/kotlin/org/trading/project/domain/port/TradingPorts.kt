@@ -10,7 +10,6 @@ import org.trading.project.domain.model.LedgerPage
 import org.trading.project.domain.model.LimitOrder
 import org.trading.project.domain.model.LimitOrderStatus
 import org.trading.project.domain.model.OrderBook
-import org.trading.project.domain.model.OrderBookLevel
 import org.trading.project.domain.model.PriceSnapshot
 import org.trading.project.domain.model.TickerStatistics
 import org.trading.project.domain.model.Trade
@@ -79,14 +78,12 @@ interface OrderBookSource {
     fun orderBook(): Flow<OrderBookUpdate>
 }
 
+/**
+ * A book update replaces the whole book: Binance's partial-book streams publish a complete
+ * top-of-book snapshot per frame, so there is no delta variant and no sequencing to reconcile.
+ */
 sealed interface OrderBookUpdate {
     data class Snapshot(val orderBook: OrderBook) : OrderBookUpdate
-    data class Delta(
-        val bids: List<OrderBookLevel>,
-        val asks: List<OrderBookLevel>,
-        val firstUpdateId: Long,
-        val finalUpdateId: Long,
-    ) : OrderBookUpdate
     data object Disconnected : OrderBookUpdate
 }
 

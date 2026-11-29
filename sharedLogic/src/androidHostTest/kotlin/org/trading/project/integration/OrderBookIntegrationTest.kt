@@ -12,43 +12,60 @@ import org.trading.project.domain.port.OrderBookUpdate
 class OrderBookIntegrationTest {
 
     @Test
-    fun snapshotDeltasAndDisconnectDriveTheSessionOrderBookState() = sessionTest { harness, _ ->
+    fun eachSnapshotReplacesTheWholeBookAndDisconnectClearsIt() = sessionTest { harness, _ ->
         harness.emitOrderBook(
             OrderBookUpdate.Snapshot(
-                OrderBook(
-                    bids = listOf(level("50000", "1"), level("49999", "2")),
-                    asks = listOf(level("50001", "1"), level("50002", "4")),
+                book(
                     lastUpdateId = 100,
-                    receivedAt = TEST_NOW,
+                    bids = listOf("50000" to "1", "49999" to "2"),
+                    asks = listOf("50001" to "1", "50002" to "4"),
                 ),
             ),
         )
-        awaitUntil("snapshot") { harness.state.value.orderBookState is OrderBookState.Ready }
+        awaitUntil("first snapshot") {
+            val state = harness.state.value.orderBookState
+            state is OrderBookState.Ready && state.orderBook.lastUpdateId == 100L
+        }
         val initial = harness.state.value.orderBookState as OrderBookState.Ready
         assertEquals(listOf("50000", "49999"), initial.orderBook.bids.map { it.price.toPlainString() })
 
+        // A partial-book frame is the complete top of book: the level it omits must disappear and
+        // the quantity it reports must replace the old one, never merge with it.
         harness.emitOrderBook(
-            OrderBookUpdate.Delta(
-                bids = listOf(level("49999", "0"), level("49998", "0.5")),
-                asks = listOf(level("50001", "3")),
-                firstUpdateId = 101,
-                finalUpdateId = 102,
+            OrderBookUpdate.Snapshot(
+                book(
+                    lastUpdateId = 101,
+                    bids = listOf("50000" to "0.25"),
+                    asks = listOf("50001" to "3"),
+                ),
             ),
         )
-        awaitUntil("delta applied") {
+        awaitUntil("replacement") {
             val state = harness.state.value.orderBookState
-            state is OrderBookState.Ready &&
-                state.orderBook.lastUpdateId == 102L &&
-                state.orderBook.bids.any { it.price == Decimal.parse("49998") }
+            state is OrderBookState.Ready && state.orderBook.lastUpdateId == 101L
         }
-        val updated = harness.state.value.orderBookState as OrderBookState.Ready
-        assertEquals(listOf("50000", "49998"), updated.orderBook.bids.map { it.price.toPlainString() })
-        assertEquals("3", updated.orderBook.asks.first { it.price == Decimal.parse("50001") }.quantity.toPlainString())
+        val replaced = harness.state.value.orderBookState as OrderBookState.Ready
+        assertEquals(listOf("50000"), replaced.orderBook.bids.map { it.price.toPlainString() })
+        assertEquals("0.25", replaced.orderBook.bids.first().quantity.toPlainString())
+        assertEquals("3", replaced.orderBook.asks.single().quantity.toPlainString())
 
         harness.emitOrderBook(OrderBookUpdate.Disconnected)
-        awaitUntil("disconnect") { harness.state.value.orderBookState == OrderBookState.Loading }
+        awaitUntil("disconnect") {
+            harness.state.value.orderBookState == OrderBookState.Loading
+        }
         assertTrue(harness.state.value.orderBookState == OrderBookState.Loading)
     }
+
+    private fun book(
+        lastUpdateId: Long,
+        bids: List<Pair<String, String>>,
+        asks: List<Pair<String, String>>,
+    ) = OrderBook(
+        bids = bids.map { (price, quantity) -> level(price, quantity) },
+        asks = asks.map { (price, quantity) -> level(price, quantity) },
+        lastUpdateId = lastUpdateId,
+        receivedAt = TEST_NOW,
+    )
 
     private fun level(price: String, quantity: String) =
         OrderBookLevel(Decimal.parse(price), Decimal.parse(quantity))
