@@ -114,6 +114,7 @@ private fun PortfolioPnlCard(portfolio: Portfolio?, realizedPnl: Decimal?) {
             "Unrealized PnL",
             valuationUnrealized(portfolio?.valuation),
             pnlColor(portfolio?.valuation?.unrealizedPnl?.isNegative()),
+            secondaryValue = valuationUnrealizedPercent(portfolio?.valuation),
         )
     }
 }

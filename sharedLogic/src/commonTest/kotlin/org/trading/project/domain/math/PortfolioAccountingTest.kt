@@ -25,7 +25,36 @@ class PortfolioAccountingTest {
         assertIs<Valuation.Live>(value)
         assertEquals("10160", value.total.toPlainString())
         assertEquals("60", value.unrealizedPnl.toPlainString())
+        assertEquals("60", value.unrealizedPnlPercent?.toPlainString())
         assertEquals("50", PortfolioAccounting.averageEntry(wallet).toPlainString())
+    }
+
+    @Test
+    fun aLossIsANegativePercentageOfCostBasis() {
+        val lossQuote = ValuationQuote(Decimal.parse("40"), Instant.fromEpochMilliseconds(123))
+        val value = PortfolioAccounting.valuation(wallet(btc = "2", basis = "100"), lossQuote, live = true)
+        assertEquals("-20", value.unrealizedPnlPercent?.toPlainString())
+    }
+
+    @Test
+    fun percentageUsesReservedCostBasisAndQuantity() {
+        val wallet = wallet(btc = "2", basis = "100", reservedBtc = "1", reservedCostBasis = "50")
+        val value = PortfolioAccounting.valuation(wallet, quote, live = true)
+        assertEquals("60", value.unrealizedPnlPercent?.toPlainString())
+    }
+
+    @Test
+    fun staleValuationKeepsTheSamePercentage() {
+        val value = PortfolioAccounting.valuation(wallet(btc = "2", basis = "100"), quote, live = false)
+        assertIs<Valuation.Stale>(value)
+        assertEquals("60", value.unrealizedPnlPercent?.toPlainString())
+    }
+
+    @Test
+    fun zeroCostBasisHasNoBreakeven() {
+        val value = PortfolioAccounting.valuation(wallet(btc = "1", basis = "0"), quote, live = true)
+        assertEquals("80", value.unrealizedPnl?.toPlainString())
+        assertEquals(null, value.unrealizedPnlPercent)
     }
 
     @Test
@@ -44,6 +73,7 @@ class PortfolioAccountingTest {
         assertIs<Valuation.Unavailable>(value)
         assertEquals(null, value.total)
         assertEquals(null, value.unrealizedPnl)
+        assertEquals(null, value.unrealizedPnlPercent)
         assertEquals("50", PortfolioAccounting.averageEntry(wallet).toPlainString())
     }
 
@@ -54,6 +84,7 @@ class PortfolioAccountingTest {
         assertIs<Valuation.CashOnly>(value)
         assertEquals("10000", value.total.toPlainString())
         assertEquals("0", value.unrealizedPnl.toPlainString())
+        assertEquals(null, value.unrealizedPnlPercent)
     }
 
     @Test

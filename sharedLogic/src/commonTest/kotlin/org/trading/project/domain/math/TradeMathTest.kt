@@ -73,6 +73,14 @@ class TradeMathTest {
     }
 
     @Test
+    fun signedPercentRoundsForDisplayAndSignsOnlyANonZeroPositive() {
+        assertEquals("+9.46%", TradeMath.displaySignedPercent(Decimal.parse("9.4640625")))
+        assertEquals("-4.20%", TradeMath.displaySignedPercent(Decimal.parse("-4.2")))
+        assertEquals("0.00%", TradeMath.displaySignedPercent(Decimal.ZERO))
+        assertEquals("0.00%", TradeMath.displaySignedPercent(Decimal.parse("0.001")))
+    }
+
+    @Test
     fun btcAmountKeepsEightDecimalsAndTrimsTrailingZeros() {
         assertEquals("3.515511", TradeMath.displayBtcAmount(Decimal.parse("3.515511")))
         assertEquals("0.08889", TradeMath.displayBtcAmount(Decimal.parse("0.08889000")))

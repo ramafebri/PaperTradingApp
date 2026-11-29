@@ -120,6 +120,7 @@ internal fun previewPortfolio(
     valuation: Valuation = Valuation.Live(
         total = Decimal.parse("10436.40"),
         unrealizedPnl = Decimal.parse("302.85"),
+        unrealizedPnlPercent = Decimal.parse("9.46"),
     ),
 ): Portfolio = Portfolio(
     averageEntry = Decimal.parse("92150.00"),

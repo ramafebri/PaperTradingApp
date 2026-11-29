@@ -30,6 +30,7 @@ private fun PortfolioScreenStalePreview() {
                     Valuation.Stale(
                         total = Decimal.parse("10436.40"),
                         unrealizedPnl = Decimal.parse("302.85"),
+                        unrealizedPnlPercent = Decimal.parse("9.46"),
                         asOf = PREVIEW_INSTANT,
                     ),
                 ),
