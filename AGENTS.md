@@ -220,6 +220,12 @@ Portfolio valuation semantics: `AppUiState.portfolio` is derived once by `withDe
 - Do not duplicate the panes' bar width, spacing or axis width; they live in `ChartStyle`, and
   `ChartGeometry` derives the shared x spacing from them. A pane that measures differently pulls the
   volume bars off their candles.
+- Do not build the candle chart during composition. `ChartSeries`, its decimal-to-`Double`
+  conversion and both Vico layer partials are prepared off the main thread (`prepareChartOffMain`)
+  and handed to `CandleChart` as one `PreparedChart`. The loading indicator is gated on the selected
+  interval's payload being *drawn* (`candleChartIsLoading`), not on `chartLoading` alone, and a
+  timeframe switch clears `candles` so a series can never mix one interval's candles with another
+  interval's axis rules.
 - Do not make trading depend on the 24-hour ticker. It is display-only and refreshes independently.
 - Do not treat a reconnected WebSocket session as fresh automatically; a new live snapshot with a current session ID is required.
 - Do not round stored values. Round only for display with `roundedForDisplay`/`TradeMath.displayUsd`.

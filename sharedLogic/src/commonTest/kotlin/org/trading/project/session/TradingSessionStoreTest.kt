@@ -103,6 +103,37 @@ class TradingSessionStoreTest {
     }
 
     @Test
+    fun selectingAnIntervalClearsTheChartUntilTheNewIntervalIsPublished() = runTest {
+        val cachedCandle = candle(close = 101)
+        val freshCandle = candle(close = 102)
+        val store = newSessionStore(
+            scope = backgroundScope,
+            walletStore = FakeWalletStore(trades = emptyList()),
+            candleRemote = FakeCandleRemoteSource(listOf(freshCandle), delayMillis = 1_000),
+            candleCache = FakeCandleCacheStore(listOf(cachedCandle)),
+        )
+
+        store.dispatch(AppIntent.SelectInterval(Interval.ONE_HOUR))
+
+        assertEquals(Interval.ONE_HOUR, store.state.value.selectedInterval)
+        assertEquals(emptyList(), store.state.value.candles)
+        assertEquals(true, store.state.value.chartLoading)
+
+        runCurrent()
+
+        assertEquals(listOf(cachedCandle), store.state.value.candles)
+        assertEquals(true, store.state.value.chartLoading)
+        assertEquals(true, store.state.value.chartCached)
+
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertEquals(listOf(freshCandle), store.state.value.candles)
+        assertEquals(false, store.state.value.chartLoading)
+        assertEquals(false, store.state.value.chartCached)
+    }
+
+    @Test
     fun confirmedOrderPrependsTradeToLedger() = runTest {
         val existing = trade(ledgerId = 1)
         val filled = trade(ledgerId = 2, usdAmount = 1_000)
@@ -695,13 +726,15 @@ class TradingSessionStoreTest {
         walletStore: FakeWalletStore,
         executionSnapshot: PriceSnapshot? = null,
         connectivityObserver: FakeConnectivityObserver = FakeConnectivityObserver(),
+        candleRemote: CandleRemoteSource = EmptyCandleRemoteSource,
+        candleCache: CandleCacheStore = EmptyCandleCacheStore,
     ): TradingSessionStore {
         val clock = FixedClock(now)
         return TradingSessionStore(
             scope = scope,
             foreground = MutableStateFlow(false),
             walletStore = walletStore,
-            marketRepository = MarketDataRepository(EmptyCandleRemoteSource, EmptyCandleCacheStore, clock),
+            marketRepository = MarketDataRepository(candleRemote, candleCache, clock),
             livePrices = emptyFlow(),
             tradePrices = emptyFlow(),
             tickerSource = FakeTickerSource,
@@ -779,12 +812,50 @@ class TradingSessionStoreTest {
         recordedAt = Instant.fromEpochMilliseconds(ledgerId),
     )
 
+    private fun candle(close: Long): Candle = Candle(
+        openTime = now,
+        closeTime = now,
+        open = Decimal.fromLong(100),
+        high = Decimal.fromLong(maxOf(100, close)),
+        low = Decimal.fromLong(minOf(100, close)),
+        close = Decimal.fromLong(close),
+        volume = Decimal.fromLong(10),
+    )
+
     private class FixedClock(private val instant: Instant) : WallClock {
         override fun now(): Instant = instant
     }
 
     private object EmptyCandleRemoteSource : CandleRemoteSource {
         override suspend fun candles(interval: Interval): List<Candle> = emptyList()
+    }
+
+    private class FakeCandleRemoteSource(
+        private val candles: List<Candle>,
+        private val delayMillis: Long = 0,
+    ) : CandleRemoteSource {
+        override suspend fun candles(interval: Interval): List<Candle> {
+            if (delayMillis > 0) delay(delayMillis)
+            return candles
+        }
+    }
+
+    private class FakeCandleCacheStore(initial: List<Candle>?) : CandleCacheStore {
+        private var cached: List<Candle>? = initial
+
+        override suspend fun read(interval: Interval): CachedCandles? = cached?.let { candles ->
+            CachedCandles(
+                candles = candles,
+                lastCacheWriteAt = Instant.fromEpochMilliseconds(0),
+                lastRestRefreshAt = null,
+            )
+        }
+
+        override suspend fun refresh(interval: Interval, candles: List<Candle>, now: Instant) {
+            cached = candles
+        }
+
+        override suspend fun upsertLive(candle: Candle, now: Instant) = Unit
     }
 
     private object EmptyCandleCacheStore : CandleCacheStore {

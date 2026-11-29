@@ -34,7 +34,6 @@ import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineComponent
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisLineComponent
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisTickComponent
-import com.patrykandpatrick.vico.compose.cartesian.data.CandlestickCartesianLayerModel
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModel
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianLayerDrawingModelInterpolator
@@ -49,7 +48,6 @@ import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
 import com.patrykandpatrick.vico.compose.common.component.LineComponent
 import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 import kotlinx.coroutines.flow.distinctUntilChanged
-import org.trading.project.domain.model.Candle
 import org.trading.project.domain.model.Interval
 import org.trading.project.ui.market.chart.CandleDirection
 import org.trading.project.ui.market.chart.CandleViewport
@@ -60,6 +58,7 @@ import org.trading.project.ui.market.chart.DEFAULT_VISIBLE_CANDLES
 import org.trading.project.ui.market.chart.DateAxisItemPlacer
 import org.trading.project.ui.market.chart.MAX_VISIBLE_CANDLES
 import org.trading.project.ui.market.chart.MIN_VISIBLE_CANDLES
+import org.trading.project.ui.market.chart.PreparedChart
 import org.trading.project.ui.market.chart.formatPriceAxis
 import org.trading.project.ui.market.chart.formatVolumeAxis
 import org.trading.project.ui.market.chart.rememberChartStyle
@@ -122,19 +121,22 @@ private class CandleVolumeColumns(
  * drag or pinch on either moves them together at Vico's own (sub-pixel) scroll resolution. The y
  * axes fit the visible window through [ChartWindowPublisher], which turns the viewport into a
  * rounded candle bucket and publishes its scales as extras; the model itself is never re-sliced.
+ *
+ * The payload is prepared off the main thread and handed in ready to draw; nothing here walks the
+ * candles. [onFirstDraw] fires once the payload's first model transaction has landed, so the caller
+ * can keep a loading indicator up until the chart is actually on screen.
  */
 @Composable
-internal fun CandleChart(candles: List<Candle>, interval: Interval, modifier: Modifier = Modifier) {
-    if (candles.isEmpty()) {
-        // Keep the chart's space reserved so the layout doesn't jump; the loading
-        // overlay or error banner communicates the state instead.
-        Box(modifier = modifier)
-        return
-    }
-    val chartSeries = remember(candles, interval) { ChartSeries(candles, interval) }
+internal fun CandleChart(
+    prepared: PreparedChart,
+    modifier: Modifier = Modifier,
+    onFirstDraw: (Interval) -> Unit = {},
+) {
+    val chartSeries = prepared.series
+    val interval = chartSeries.interval
     val style = rememberChartStyle()
     val viewport = rememberCandleViewport(interval)
-    val panes = rememberPaneModels(chartSeries, style)
+    val panes = rememberPaneModels(prepared, style)
     val axisWidthPx = with(LocalDensity.current) { style.axisWidth.toPx() }
 
     // Publishing the bucket also loads the model: the first emission happens after layout, when
@@ -143,6 +145,7 @@ internal fun CandleChart(candles: List<Candle>, interval: Interval, modifier: Mo
     val plotWidthPx = (chartWidthPx - axisWidthPx).coerceAtLeast(0f)
     LaunchedEffect(panes.publisher, plotWidthPx) {
         if (plotWidthPx <= 0f) return@LaunchedEffect
+        var drawn = false
         snapshotFlow {
             panes.publisher.rangeFor(
                 scrollPx = viewport.scrollState.value,
@@ -151,7 +154,13 @@ internal fun CandleChart(candles: List<Candle>, interval: Interval, modifier: Mo
             )
         }
             .distinctUntilChanged()
-            .collect { range -> panes.publisher.publish(range) }
+            .collect { range ->
+                panes.publisher.publish(range)
+                if (!drawn) {
+                    drawn = true
+                    onFirstDraw(interval)
+                }
+            }
     }
 
     Box(modifier = modifier.onSizeChanged { chartWidthPx = it.width.toFloat() }) {
@@ -217,41 +226,19 @@ private class PaneModels(
 )
 
 @Composable
-private fun rememberPaneModels(series: ChartSeries, style: ChartStyle): PaneModels {
+private fun rememberPaneModels(prepared: PreparedChart, style: ChartStyle): PaneModels {
     val density = LocalDensity.current
     val barWidthPx = with(density) { style.barWidth.toPx() }
     val gapPx = with(density) { style.barGap.toPx() }
     val priceProducer = remember { CartesianChartModelProducer() }
     val volumeProducer = remember { CartesianChartModelProducer() }
-    val pricePartial = remember(series) {
-        CandlestickCartesianLayerModel.partial(
-            x = series.x,
-            opening = series.opening,
-            closing = series.closing,
-            low = series.low,
-            high = series.high,
-        )
-    }
-    val volumePartial = remember(series) {
-        ColumnCartesianLayerModel.partial {
-            series(x = series.x, y = series.volume)
-        }
-    }
-    val publisher = remember(
-        series,
-        priceProducer,
-        volumeProducer,
-        pricePartial,
-        volumePartial,
-        barWidthPx,
-        gapPx,
-    ) {
+    val publisher = remember(prepared, priceProducer, volumeProducer, barWidthPx, gapPx) {
         ChartWindowPublisher(
-            series = series,
+            series = prepared.series,
             priceProducer = priceProducer,
             volumeProducer = volumeProducer,
-            pricePartial = pricePartial,
-            volumePartial = volumePartial,
+            pricePartial = prepared.pricePartial,
+            volumePartial = prepared.volumePartial,
             barWidthPx = barWidthPx,
             gapPx = gapPx,
         )

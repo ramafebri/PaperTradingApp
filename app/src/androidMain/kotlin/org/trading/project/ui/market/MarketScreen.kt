@@ -39,6 +39,8 @@ import org.trading.project.domain.model.OrderSide
 import org.trading.project.domain.model.TickerStatistics
 import org.trading.project.session.AppIntent
 import org.trading.project.session.AppUiState
+import org.trading.project.ui.market.chart.candleChartIsLoading
+import org.trading.project.ui.market.chart.rememberChartPreparation
 import org.trading.project.ui.shared.MetricRow
 import org.trading.project.ui.shared.OrderBookPanel
 import org.trading.project.ui.shared.TradeTapePanel
@@ -82,14 +84,32 @@ fun MarketScreen(state: AppUiState, dispatch: (AppIntent) -> Unit, onTrade: (Ord
                 FilterChip(selected = state.selectedInterval == interval, onClick = { dispatch(AppIntent.SelectInterval(interval)) }, label = { Text(interval.code) })
             }
         }
+        val chartError = state.chartError
+        val preparation = rememberChartPreparation(state.candles, state.selectedInterval)
+        val chart = preparation.readyFor(state.selectedInterval)
+        val chartLoading = candleChartIsLoading(
+            chartLoading = state.chartLoading,
+            hasCandles = state.candles.isNotEmpty(),
+            prepared = preparation.prepared,
+            drawnInterval = preparation.drawnInterval,
+            interval = state.selectedInterval,
+        )
         Box(modifier = Modifier.fillMaxWidth().height(CANDLE_CHART_HEIGHT_DP.dp)) {
-            CandleChart(
-                candles = state.candles,
-                interval = state.selectedInterval,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (state.chartLoading) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            if (chart != null) {
+                CandleChart(
+                    prepared = chart,
+                    modifier = Modifier.fillMaxSize(),
+                    onFirstDraw = preparation::markDrawn,
+                )
+            }
+            when {
+                chartLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                chart == null && chartError != null -> Text(
+                    text = chartError,
+                    color = SecondaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp),
+                )
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

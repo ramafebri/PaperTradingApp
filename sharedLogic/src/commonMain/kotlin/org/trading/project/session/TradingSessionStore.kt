@@ -315,9 +315,20 @@ class TradingSessionStore(
 
     private fun selectInterval(interval: Interval) {
         chartJob?.cancel()
-        update { it.copy(selectedInterval = interval, chartLoading = true, chartError = null) }
+        // Clear the old candles in the same update that selects the interval: the chart must never
+        // be built from one interval's candles under another interval's axis rules.
+        update {
+            it.copy(
+                selectedInterval = interval,
+                candles = emptyList(),
+                chartCached = false,
+                chartLoading = true,
+                chartError = null,
+            )
+        }
         chartJob = scope.launch {
             val cached = marketRepository.cached(interval)
+            if (mutableState.value.selectedInterval != interval) return@launch
             update { it.copy(candles = cached?.candles.orEmpty(), chartCached = cached != null) }
             val result = marketRepository.refresh(interval)
             if (mutableState.value.selectedInterval != interval) return@launch

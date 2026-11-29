@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.trading.project.domain.model.Interval
 import org.trading.project.domain.model.OrderBookState
+import org.trading.project.ui.market.chart.prepareChart
 import org.trading.project.ui.preview.PreviewScreen
 import org.trading.project.ui.preview.previewCandles
 import org.trading.project.ui.preview.previewState
@@ -38,15 +40,17 @@ private fun MarketScreenNarrowPreview() {
 @Preview(name = "Candle chart", widthDp = 360, heightDp = 320, showBackground = true)
 @Composable
 private fun CandleChartPreview() {
+    val prepared = remember { prepareChart(previewCandles(), Interval.ONE_DAY) }
     PreviewScreen {
-        CandleChart(
-            candles = previewCandles(),
-            interval = Interval.ONE_DAY,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(CANDLE_CHART_HEIGHT_DP.dp)
-                .padding(horizontal = 8.dp),
-        )
+        if (prepared != null) {
+            CandleChart(
+                prepared = prepared,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(CANDLE_CHART_HEIGHT_DP.dp)
+                    .padding(horizontal = 8.dp),
+            )
+        }
     }
 }
 
@@ -77,6 +81,23 @@ private fun MarketScreenLoadingPreview() {
                 tickerStale = true,
                 chartLoading = true,
                 orderBookState = OrderBookState.Loading,
+            ),
+            dispatch = {},
+            onTrade = {},
+        )
+    }
+}
+
+/** Switching timeframe: the previous interval's candles must not show through the indicator. */
+@Preview(name = "Market switching interval", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun MarketScreenSwitchingIntervalPreview() {
+    PreviewScreen {
+        MarketScreen(
+            state = previewState().copy(
+                candles = previewCandles(),
+                selectedInterval = Interval.ONE_HOUR,
+                chartLoading = true,
             ),
             dispatch = {},
             onTrade = {},
