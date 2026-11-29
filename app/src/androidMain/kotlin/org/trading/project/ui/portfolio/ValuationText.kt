@@ -19,6 +19,10 @@ internal fun valuationCaption(valuation: Valuation?): String? = when (valuation)
 internal fun valuationUnrealized(valuation: Valuation?): String =
     valuation?.unrealizedPnl?.let(TradeMath::displaySignedUsdAmount) ?: "Unavailable"
 
+/** Secondary line under the unrealized amount; a cash-only or unknown position has no breakeven. */
+internal fun valuationUnrealizedPercent(valuation: Valuation?): String =
+    valuation?.unrealizedPnlPercent?.let(TradeMath::displaySignedPercent) ?: "—"
+
 private fun asOfLabel(instant: Instant): String {
     val local = instant.toLocalDateTime(TimeZone.currentSystemDefault())
     val hour = local.hour.toString().padStart(2, '0')

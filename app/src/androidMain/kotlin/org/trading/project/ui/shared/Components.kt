@@ -11,6 +11,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -33,10 +34,24 @@ fun MetricRow(
     value: String,
     color: Color = MaterialTheme.colorScheme.onSurface,
     style: TextStyle = LocalTextStyle.current,
+    secondaryValue: String? = null,
 ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = SecondaryText, style = style)
-        Text(modifier = Modifier.padding(start = 8.dp), text = value, color = color, fontFamily = FontFamily.Monospace, style = style)
+        Column(
+            modifier = Modifier.padding(start = 8.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            Text(value, color = color, fontFamily = FontFamily.Monospace, style = style)
+            secondaryValue?.let { secondary ->
+                Text(
+                    secondary,
+                    color = color,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
     }
 }
 

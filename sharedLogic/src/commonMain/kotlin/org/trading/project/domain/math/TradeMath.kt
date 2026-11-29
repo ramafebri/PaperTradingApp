@@ -50,6 +50,13 @@ object TradeMath {
 
     fun displayPercentage(value: Decimal): String = value.roundedForDisplay(2).toPlainString()
 
+    /** A percentage with a `%` mark and a `+` only for a positive value that rounds to non-zero. */
+    fun displaySignedPercent(value: Decimal): String {
+        val rounded = value.roundedForDisplay(2)
+        val plain = twoDecimals(rounded)
+        return if (rounded.isPositive()) "+$plain%" else "$plain%"
+    }
+
     fun displayUsdAmount(value: Decimal): String {
         val rounded = value.roundedForDisplay(2)
         if (rounded.isZero()) return "\$0.00"
