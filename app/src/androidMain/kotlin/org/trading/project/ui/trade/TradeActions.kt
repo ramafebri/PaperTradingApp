@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +41,7 @@ internal fun AvailableBalance(side: OrderSide, wallet: Wallet?) {
             fontSize = 14.sp,
         )
         Text(
+            modifier = Modifier.padding(start = 8.dp),
             text = balance,
             color = Color.White,
             fontSize = 14.sp,

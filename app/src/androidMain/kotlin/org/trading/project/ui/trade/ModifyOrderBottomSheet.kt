@@ -282,7 +282,7 @@ private fun InfoRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(text = label, color = SecondaryText, fontSize = 14.sp)
-        Text(text = value, color = Color.White, fontSize = 14.sp)
+        Text( modifier = Modifier.padding(start = 8.dp), text = value, color = Color.White, fontSize = 14.sp)
     }
 }
 

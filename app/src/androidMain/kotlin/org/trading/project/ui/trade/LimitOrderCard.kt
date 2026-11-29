@@ -74,21 +74,23 @@ fun LimitOrderCard(
                 modifier = Modifier.weight(1f),
             )
             OrderField(
-                label = "Order quantity(BTC)",
-                value = TradeMath.displayBtc(order.quantity),
-                modifier = Modifier.weight(1f),
-            )
-            OrderField(
                 label = "Order value(USD)",
                 value = TradeMath.displayUsdAmount(order.usdValue),
                 modifier = Modifier.weight(1f),
             )
         }
-        OrderField(
-            label = "Filled quantity(BTC)",
-            value = TradeMath.displayBtc(order.filledQuantity),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            OrderField(
+                label = "Filled quantity(BTC)",
+                value = TradeMath.displayBtc(order.filledQuantity),
+                modifier = Modifier.weight(1f),
+            )
+            OrderField(
+                label = "Order quantity(BTC)",
+                value = TradeMath.displayBtc(order.quantity),
+                modifier = Modifier.weight(1f),
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
