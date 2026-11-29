@@ -2,6 +2,8 @@ package org.trading.project.session
 
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -31,8 +33,6 @@ import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.EquitySeries
 import org.trading.project.domain.model.Interval
 import org.trading.project.domain.model.LimitOrderRequest
-import org.trading.project.domain.model.OrderBook
-import org.trading.project.domain.model.OrderBookLevel
 import org.trading.project.domain.model.OrderBookState
 import org.trading.project.domain.model.OrderRequest
 import org.trading.project.domain.model.OrderSide
@@ -102,7 +102,9 @@ class TradingSessionStore(
     private var lastKlineSnapshot: PriceSnapshot? = null
     private var connectedSession: Long? = null
     private var started = false
-    private var currentOrderBook: OrderBook? = null
+
+    /** Monotonic receive time of the newest accepted book frame; null while no book is streaming. */
+    private val lastOrderBookMark = MutableStateFlow<TimeMark?>(null)
 
     fun start() {
         if (started) return
@@ -143,7 +145,15 @@ class TradingSessionStore(
             foreground.collect { active ->
                 connectedSession = null
                 lastKlineSnapshot = null
-                update { it.copy(foreground = active, livePrice = null, connected = false) }
+                lastOrderBookMark.value = null
+                update {
+                    it.copy(
+                        foreground = active,
+                        livePrice = null,
+                        connected = false,
+                        orderBookState = OrderBookState.Loading,
+                    )
+                }
                 liveJob?.cancel()
                 tickerJob?.cancel()
                 freshnessJob?.cancel()
@@ -423,10 +433,18 @@ class TradingSessionStore(
         freshnessJob = scope.launch {
             while (true) {
                 delay(ExecutionEligibility.REEVALUATION_INTERVAL)
+                val bookIdle = lastOrderBookMark.value?.elapsedNow()
                 update { state ->
                     val expired = state.livePrice?.freshnessMark?.elapsedNow()
                         ?.let { it > ExecutionEligibility.FRESHNESS_THRESHOLD } == true
-                    if (expired) state.copy(livePrice = null) else state
+                    val priced = if (expired) state.copy(livePrice = null) else state
+                    if (bookIdle == null) {
+                        priced
+                    } else {
+                        priced.copy(
+                            orderBookState = bookStateAfterSilence(bookIdle, priced.orderBookState),
+                        )
+                    }
                 }
             }
         }
@@ -460,57 +478,16 @@ class TradingSessionStore(
             orderBookSource.orderBook().collect { update ->
                 when (update) {
                     is OrderBookUpdate.Snapshot -> {
-                        currentOrderBook = update.orderBook
+                        lastOrderBookMark.value = TimeSource.Monotonic.markNow()
                         update { it.copy(orderBookState = OrderBookState.Ready(update.orderBook)) }
                     }
-                    is OrderBookUpdate.Delta -> {
-                        val updated = applyOrderBookDelta(currentOrderBook, update)
-                        if (updated != null) {
-                            currentOrderBook = updated
-                            update { it.copy(orderBookState = OrderBookState.Ready(updated)) }
-                        }
-                    }
                     OrderBookUpdate.Disconnected -> {
-                        currentOrderBook = null
+                        lastOrderBookMark.value = null
                         update { it.copy(orderBookState = OrderBookState.Loading) }
                     }
                 }
             }
         }
-    }
-
-    private fun applyOrderBookDelta(current: OrderBook?, delta: OrderBookUpdate.Delta): OrderBook? {
-        if (current == null) return null
-        
-        val updatedBids = applyDeltaToSide(current.bids, delta.bids, isBid = true)
-        val updatedAsks = applyDeltaToSide(current.asks, delta.asks, isBid = false)
-        
-        return current.copy(
-            bids = updatedBids,
-            asks = updatedAsks,
-            lastUpdateId = delta.finalUpdateId,
-            receivedAt = clock.now(),
-        )
-    }
-
-    private fun applyDeltaToSide(
-        current: List<OrderBookLevel>,
-        delta: List<OrderBookLevel>,
-        isBid: Boolean,
-    ): List<OrderBookLevel> {
-        val map = current.associateBy { it.price }.toMutableMap()
-        
-        for (level in delta) {
-            if (level.quantity.isZero()) {
-                map.remove(level.price)
-            } else {
-                map[level.price] = level
-            }
-        }
-        
-        return map.values
-            .sortedByDescending { it.price }
-            .let { if (isBid) it else it.reversed() }
     }
 
     private suspend fun refreshEquitySeries(refreshCandles: Boolean) {

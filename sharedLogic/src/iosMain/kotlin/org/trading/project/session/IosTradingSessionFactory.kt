@@ -64,8 +64,8 @@ fun createIosTradingSession(foreground: MutableStateFlow<Boolean>): TradingSessi
         connectivityObserver = IosConnectivityObserver(),
         orderBookSource = BinanceOrderBookSource(
             httpClient,
-            restSource,
             BinanceOrderBookParser(sharedNetworkJson),
+            IosWallClock,
             foreground,
         ),
         limitOrderManager = limitOrderManager,

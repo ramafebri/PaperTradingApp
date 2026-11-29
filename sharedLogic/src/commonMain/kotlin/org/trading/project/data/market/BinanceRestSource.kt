@@ -14,8 +14,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.trading.project.domain.model.Candle
 import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.Interval
-import org.trading.project.domain.model.OrderBook
-import org.trading.project.domain.model.OrderBookLevel
 import org.trading.project.domain.model.TRADING_SYMBOL
 import org.trading.project.domain.model.TickerStatistics
 import org.trading.project.domain.port.CandleRemoteSource
@@ -54,37 +52,6 @@ class BinanceRestSource(
             quoteVolume = decimal("quoteVolume"),
             updatedAt = clock.now(),
         )
-    }
-
-    suspend fun orderBookSnapshot(limit: Int = 20): OrderBook {
-        val payload = client.get("$BASE_URL/api/v3/depth") {
-            parameter("symbol", TRADING_SYMBOL)
-            parameter("limit", limit)
-        }.body<JsonObject>()
-        
-        val lastUpdateId = payload["lastUpdateId"]?.jsonPrimitive?.content?.toLongOrNull() 
-            ?: error("Missing lastUpdateId")
-        val bids = parseOrderBookLevels(payload["bids"] as? JsonArray)
-        val asks = parseOrderBookLevels(payload["asks"] as? JsonArray)
-        
-        return OrderBook(
-            bids = bids,
-            asks = asks,
-            lastUpdateId = lastUpdateId,
-            receivedAt = clock.now(),
-        )
-    }
-
-    private fun parseOrderBookLevels(array: JsonArray?): List<OrderBookLevel> {
-        if (array == null) return emptyList()
-        return array.mapNotNull { element ->
-            val row = element as? JsonArray ?: return@mapNotNull null
-            if (row.size < 2) return@mapNotNull null
-            OrderBookLevel(
-                price = Decimal.parse(row[0].jsonPrimitive.content),
-                quantity = Decimal.parse(row[1].jsonPrimitive.content),
-            )
-        }
     }
 
     private fun mapCandle(element: kotlinx.serialization.json.JsonElement, interval: Interval): Candle {

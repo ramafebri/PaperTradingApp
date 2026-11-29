@@ -13,13 +13,20 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
+import org.trading.project.domain.model.OrderBook
 import org.trading.project.domain.port.OrderBookSource
 import org.trading.project.domain.port.OrderBookUpdate
+import org.trading.project.domain.port.WallClock
 
+/**
+ * Streams Binance's partial book, where every frame is already a complete top-of-book snapshot.
+ * No REST snapshot and no sequence reconciliation: each accepted frame replaces the book, so a
+ * dropped or malformed frame self-heals one tick later.
+ */
 class BinanceOrderBookSource(
     private val client: HttpClient,
-    private val restSource: BinanceRestSource,
     private val parser: BinanceOrderBookParser,
+    private val clock: WallClock,
     private val foreground: Flow<Boolean>,
 ) : OrderBookSource {
 
@@ -46,25 +53,25 @@ class BinanceOrderBookSource(
     private suspend fun FlowCollector<OrderBookUpdate>.runSession(): Boolean {
         var connected = false
         try {
-            // Step 1: Fetch REST snapshot
-            val snapshot = restSource.orderBookSnapshot(limit = 20)
-            emit(OrderBookUpdate.Snapshot(snapshot))
-
-            // Step 2: Connect WebSocket and reconcile sequence gaps.
-            val synchronizer = OrderBookSynchronizer(snapshot)
             client.webSocket(STREAM_URL) {
                 connected = true
+                val gate = BookFrameGate()
                 for (frame in incoming) {
                     if (frame !is Frame.Text) continue
-                    val update = parser.parseDepthUpdate(frame.readText()) ?: continue
-
-                    when (val result = synchronizer.onUpdate(update)) {
-                        is OrderBookSyncResult.Updates -> result.updates.forEach { emit(it) }
-                        OrderBookSyncResult.Gap -> {
-                            emit(OrderBookUpdate.Disconnected)
-                            break
-                        }
-                    }
+                    val book = parser.parseBookFrame(frame.readText())
+                    val accepted = gate.accept(book)
+                    if (gate.shouldAbandonSession()) break
+                    if (!accepted || book == null) continue
+                    emit(
+                        OrderBookUpdate.Snapshot(
+                            OrderBook(
+                                bids = book.bids,
+                                asks = book.asks,
+                                lastUpdateId = book.lastUpdateId,
+                                receivedAt = clock.now(),
+                            ),
+                        ),
+                    )
                 }
             }
         } catch (cancellation: CancellationException) {
