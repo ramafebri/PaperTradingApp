@@ -7,11 +7,23 @@ Guidance for AI agents and contributors working in this repository. Read this be
 PaperTradingApp is a BTC/USD paper-trading simulator. It uses public Binance market data and a fully local, persistent trading engine. It must never place a real order or require Binance credentials.
 
 - `sharedLogic/`: Kotlin Multiplatform module (Android + iOS). Owns all domain rules, market-data handling, persistence, and application state.
-- `app/`: Android application. Compose UI, Navigation 3, Koin wiring, foreground service, Firebase Analytics and Crashlytics.
+- `app/`: Android application. Compose UI, Koin wiring, foreground service, Firebase Analytics and Crashlytics. Navigation is a single-activity `Destination` enum with `rememberSaveable`; `navigation3` is declared in the catalog but not used yet.
 - `app/google-services.json`: Firebase client config; its `package_name` must match `org.trading.project`. Committed on purpose — the Google services plugin fails the build without it.
-- `iosApp/`: SwiftUI app. Observes the exported `SharedLogic` framework and dispatches shared intents.
+- `iosApp/`: read-only SwiftUI shell. Observes the exported `SharedLogic` framework for the live price and balances and toggles foreground; it has no trading UI and dispatches no intents.
 - `openspec/`: product decisions, change proposals, designs, and specs.
 - `gradle/libs.versions.toml`: single source of truth for dependency and plugin versions.
+
+## What the app does
+
+`README.md` holds the product walkthrough and feature matrix; `openspec/` holds the decisions and specs behind each feature. This is the current product surface.
+
+- **Market**: live BTC/USD price from the kline WebSocket, display-only 24-hour statistics, live order-book depth, an aggregate-trade tape, and a candlestick chart with a base-asset volume pane over six intervals (`1m`, `15m`, `1h`, `1d`, `1w`, `1M`). Cached candles remain visible offline.
+- **Trade**: buy or sell a market or limit order. USD, BTC, and total inputs derive from each other, with 25%/50%/Max presets on entry (the modify sheet also offers 75%) and inline validation. Market orders fill at the captured live tick; limit orders reserve funds and fill when a fresh aggregate trade crosses the limit, at the limit price. Fees and slippage are zero in the current model. Open limit orders can be modified, cancelled individually, or cancelled together.
+- **Portfolio**: one derived valuation plus balances, reserved funds, average entry, realized and unrealized PnL, a year-to-date equity curve, and YTD order/volume/win-rate statistics.
+- **History**: a paginated, side-filterable view of the append-only trade ledger.
+- **Cash management**: simulated USD top-ups and withdrawals, stored as idempotent cash-flow rows and included when the equity curve rebuilds. No payment rail, no real money.
+- **Background fill**: on Android, the foreground service keeps the aggregate-trade stream and limit-order matching alive while the app is not visible, and posts one notification per fill it makes off-screen. Manual orders still require a foreground app, a connected session, and a fresh live tick.
+- **iOS**: read-only price and balance display; trading is Android-only today.
 
 ## Non-negotiable rules
 
@@ -24,7 +36,7 @@ These are correctness and safety requirements, not style preferences.
 5. **Wallet mutations and their ledger entries are atomic.** Commit them in one SQLDelight transaction. The trade ledger is append-only.
 6. **Business logic stays in `sharedLogic`.** Compose and SwiftUI must not calculate fills, choose execution prices, mutate balances, or duplicate accounting rules.
 7. **Treat external market data as untrusted.** Validate structure, numeric values, timestamps, and candle ordering at the data boundary.
-8. **No wallet reset.** The single wallet starts with 10,000 USD and 0 BTC and persists across launches.
+8. **No wallet reset.** The single wallet starts with 10,000 USD and 0 BTC and persists across launches. Simulated top-ups and withdrawals are recorded cash flows, never a reset, and never contact a payment or exchange service.
 9. **Telemetry never carries financial values.** Balances, orders, quantities, prices, PnL, and ledger rows must not reach an Analytics event, a Crashlytics custom key, a log line, a breadcrumb, or a non-fatal report. Diagnostics describe failures, not the money involved.
 
 ## Repository map
@@ -33,13 +45,14 @@ These are correctness and safety requirements, not style preferences.
 | --- | --- |
 | `sharedLogic/src/commonMain/kotlin/org/trading/project/domain/` | Models, exact-decimal math, portfolio accounting, ports. No frameworks. |
 | `sharedLogic/src/commonMain/kotlin/org/trading/project/data/` | Binance REST/WebSocket clients and parsers, repositories, SQLDelight stores. |
-| `sharedLogic/src/commonMain/kotlin/org/trading/project/session/` | `TradingSessionStore` (routing, `start()`, state exposure) and its `internal` collaborators — `SessionState`, `FillFeedback`, `TradeTicketController`, `OrderController`, `WalletController`, `ChartController`, `LiveMarketFeed`, `SessionSignals` — plus intents, UI state, executor, limit-order manager, eligibility. |
+| `sharedLogic/src/commonMain/kotlin/org/trading/project/session/` | `TradingSessionStore` (routing, `start()`, state exposure) and its `internal` collaborators — `SessionState`, `FillFeedback`, `TradeTicketController`, `OrderController`, `WalletController`, `ChartController`, `LiveMarketFeed`, `SessionSignals`, `BackgroundStreaming` — plus intents, UI state, executor, limit-order manager, eligibility. |
 | `sharedLogic/src/commonMain/sqldelight/` | `.sq` schema and versioned `.sqm` migrations. |
 | `sharedLogic/src/androidMain/`, `iosMain/` | Platform drivers, clocks, connectivity, networking engines, iOS session adapter. |
 | `sharedLogic/src/commonTest/` | Pure unit tests for math, parsing, validation, state. |
 | `sharedLogic/src/androidHostTest/` | Integration tests using the real SQLite schema and stores; only network, clock, and foreground signals are faked. |
 | `sharedLogic/src/iosTest/` | iOS driver test; requires macOS/Xcode. |
 | `app/src/androidMain/` | Compose screens, theme, Koin `AppModule`, `MainActivity`, foreground service. |
+| `app/src/androidMain/.../service/` | Foreground trade-stream service, per-fill notifications, service start gating. |
 | `app/src/androidUnitTest/` | Robolectric tests, including the Koin wiring test. |
 | `iosApp/iosApp/` | SwiftUI views and `TradingSessionModel`. |
 
@@ -51,7 +64,7 @@ Use the Gradle wrapper. On Windows use `.\gradlew.bat`; on macOS/Linux use `./gr
 # Android debug build
 ./gradlew :app:assembleDebug
 
-# Shared logic unit tests (pure common tests)
+# Shared logic tests (commonTest + androidHostTest integration suites)
 ./gradlew :sharedLogic:testAndroidHostTest
 
 # Android app unit/Robolectric tests
@@ -79,7 +92,7 @@ Compose compiler stability diagnostics are opt-in:
 
 Reports land in `app/build/reports/compose/` and metrics in `app/build/metrics/compose/`; both are build output and are never committed.
 
-On the current toolchain (Kotlin 2.4.21, AGP 9.4.0, Compose Multiplatform 1.12.2) the options reach the compiler but no report files are written; each destination only gets an empty file named after the module. The stability configuration is still applied: verify it with `--rerun-tasks` and check that compiled composables use `Composer.changed` (stable) rather than `Composer.changedInstance` (unstable). Editing `compose-stability.conf` does not reliably invalidate the compile, so always verify with `--rerun-tasks`.
+On the current toolchain (Kotlin 2.4.21, AGP 9.4.1, Compose Multiplatform 1.12.2) the options reach the compiler but no report files are written; each destination only gets an empty file named after the module. The stability configuration is still applied: verify it with `--rerun-tasks` and check that compiled composables use `Composer.changed` (stable) rather than `Composer.changedInstance` (unstable). Editing `compose-stability.conf` does not reliably invalidate the compile, so always verify with `--rerun-tasks`.
 
 iOS compilation from Gradle works on any host, but linking and running the simulator require macOS/Xcode:
 
