@@ -23,10 +23,12 @@ class PortfolioValuationSessionTest {
         harness.seedBtcPosition()
         harness.emitConnected(1)
         harness.emitTick("50000")
-        awaitUntil("live valuation") { harness.state.value.portfolio?.valuation is Valuation.Live }
+        awaitUntil("live valuation", detail = { harness.state.value.valuationDiagnostics() }) {
+            harness.state.value.portfolio?.valuation is Valuation.Live
+        }
 
         harness.emitDisconnected()
-        awaitUntil("stale valuation") {
+        awaitUntil("stale valuation", detail = { harness.state.value.valuationDiagnostics() }) {
             harness.state.value.priceAvailability == PriceAvailability.STALE &&
                 harness.state.value.portfolio?.valuation is Valuation.Stale
         }
@@ -45,9 +47,13 @@ class PortfolioValuationSessionTest {
         harness.seedBtcPosition()
         harness.emitConnected(1)
         harness.emitTick("50000")
-        awaitUntil("live valuation") { harness.state.value.portfolio?.valuation is Valuation.Live }
+        awaitUntil("live valuation", detail = { harness.state.value.valuationDiagnostics() }) {
+            harness.state.value.portfolio?.valuation is Valuation.Live
+        }
         harness.emitDisconnected()
-        awaitUntil("stale valuation") { harness.state.value.portfolio?.valuation is Valuation.Stale }
+        awaitUntil("stale valuation", detail = { harness.state.value.valuationDiagnostics() }) {
+            harness.state.value.portfolio?.valuation is Valuation.Stale
+        }
 
         harness.emitConnected(2)
         awaitUntil("reconnected without a price") {
@@ -61,13 +67,19 @@ class PortfolioValuationSessionTest {
         harness.seedBtcPosition()
         harness.emitConnected(1)
         harness.emitTick("50000")
-        awaitUntil("live valuation") { harness.state.value.portfolio?.valuation is Valuation.Live }
+        awaitUntil("live valuation", detail = { harness.state.value.valuationDiagnostics() }) {
+            harness.state.value.portfolio?.valuation is Valuation.Live
+        }
         harness.emitDisconnected()
-        awaitUntil("stale valuation") { harness.state.value.portfolio?.valuation is Valuation.Stale }
+        awaitUntil("stale valuation", detail = { harness.state.value.valuationDiagnostics() }) {
+            harness.state.value.portfolio?.valuation is Valuation.Stale
+        }
         harness.emitConnected(2)
 
         harness.emitTick("60000", sessionId = 2)
-        awaitUntil("live valuation in the new session") {
+        awaitUntil("live valuation in the new session", detail = {
+            harness.state.value.valuationDiagnostics()
+        }) {
             harness.state.value.priceAvailability == PriceAvailability.LIVE
         }
 
@@ -109,7 +121,7 @@ class PortfolioValuationSessionTest {
     }
 
     private suspend fun SessionTestHarness.seedBtcPosition(amountUsd: String = "1000") {
-        awaitUntil("wallet") { state.value.wallet != null }
+        awaitUntil("wallet", detail = { state.value.valuationDiagnostics() }) { state.value.wallet != null }
         walletStore.commit(
             WalletTransition.create(
                 state.value.wallet!!,
@@ -118,7 +130,11 @@ class PortfolioValuationSessionTest {
                 TEST_NOW,
             ),
         )
-        awaitUntil("btc position") { state.value.wallet?.btcBalance?.isPositive() == true }
+        awaitUntil("btc position", detail = {
+            state.value.valuationDiagnostics()
+        }) {
+            state.value.wallet?.btcBalance?.isPositive() == true
+        }
     }
 
     private class RecordingEquitySeriesStore : EquitySeriesStore {

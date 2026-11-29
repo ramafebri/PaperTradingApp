@@ -81,19 +81,6 @@ Reports land in `app/build/reports/compose/` and metrics in `app/build/metrics/c
 
 On the current toolchain (Kotlin 2.4.21, AGP 9.4.0, Compose Multiplatform 1.12.2) the options reach the compiler but no report files are written; each destination only gets an empty file named after the module. The stability configuration is still applied: verify it with `--rerun-tasks` and check that compiled composables use `Composer.changed` (stable) rather than `Composer.changedInstance` (unstable). Editing `compose-stability.conf` does not reliably invalidate the compile, so always verify with `--rerun-tasks`.
 
-The live Binance contract test is skipped by default. Run it only when you intentionally want to verify public endpoints:
-
-```bash
-LIVE_BINANCE_TEST=true ./gradlew :sharedLogic:testAndroidHostTest --tests "*LiveBinanceContractTest"
-```
-
-On Windows PowerShell:
-
-```powershell
-$env:LIVE_BINANCE_TEST = "true"
-.\gradlew.bat :sharedLogic:testAndroidHostTest --tests "*LiveBinanceContractTest"
-```
-
 iOS compilation from Gradle works on any host, but linking and running the simulator require macOS/Xcode:
 
 ```bash
@@ -237,6 +224,17 @@ Portfolio valuation semantics: `AppUiState.portfolio` is derived once by `withDe
 - Do not downgrade AGP below 9.4.1. Crashlytics 3.0.8 only registers
   `uploadCrashlyticsMappingFileRelease` from that patch on, so obfuscated release stack traces would
   never retrace.
+- Do not let `androidHostTest` run store database calls on more than one
+  `Dispatchers.Default` thread. `TestDatabase.memory()` uses the JDBC driver's single shared
+  connection, and two overlapping transactions make SQLDelight throw before `BEGIN`; that leaks a
+  phantom transaction on the worker. Every later write on that worker then auto-commits statement by
+  statement and defers its change notifications to the phantom transaction, so the wallet and
+  open-order flows freeze while the database is correct. `sharedLogic/build.gradle.kts` pins the test
+  JVM to `kotlinx.coroutines.scheduler.core.pool.size=1`; keep it there.
+- Do not poll session state with `yield()` in `SessionTestHarness.awaitUntil`: every suspension lets
+  `runTest`'s work runner advance virtual time through the session's 1s/60s timers. `awaitUntil`
+  drains due work with `TestCoroutineScheduler.runCurrent()` and blocks the test thread for the poll
+  interval instead, so virtual time and the session timers stay put.
 
 ## Workflow
 

@@ -32,7 +32,11 @@ class LimitOrderSessionIntegrationTest {
             harness.dispatch(AppIntent.PriceChanged("45000"))
             harness.dispatch(AppIntent.AmountChanged("0.1"))
             harness.dispatch(AppIntent.SubmitOrder)
-            awaitUntil("open order") { harness.state.value.openOrders.size == 1 }
+            awaitUntil("open order", detail = {
+                harness.state.value.limitOrderDiagnostics()
+            }) {
+                harness.state.value.openOrders.size == 1
+            }
 
             val first = harness.state.value.openOrders.single()
             assertEquals("order-1", first.localOrderId)
@@ -41,7 +45,9 @@ class LimitOrderSessionIntegrationTest {
             harness.dispatch(AppIntent.ModifyLimitOrder(first.localOrderId))
             harness.dispatch(AppIntent.ModifyPriceChanged("46000"))
             harness.dispatch(AppIntent.ConfirmModifyOrder)
-            awaitUntil("modified order") {
+            awaitUntil("modified order", detail = {
+                harness.state.value.limitOrderDiagnostics()
+            }) {
                 harness.state.value.openOrders.singleOrNull()?.limitPrice == Decimal.parse("46000")
             }
 
@@ -65,7 +71,11 @@ class LimitOrderSessionIntegrationTest {
             harness.dispatch(AppIntent.PriceChanged("59000"))
             harness.dispatch(AppIntent.AmountChanged("0.02098305"))
             harness.dispatch(AppIntent.SubmitOrder)
-            awaitUntil("open order") { harness.state.value.openOrders.size == 1 }
+            awaitUntil("open order", detail = {
+                harness.state.value.limitOrderDiagnostics()
+            }) {
+                harness.state.value.openOrders.size == 1
+            }
 
             val order = harness.state.value.openOrders.single()
             assertEquals("1237.99995", order.usdValue.toPlainString())

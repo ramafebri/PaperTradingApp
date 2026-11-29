@@ -331,12 +331,6 @@ Run the full verification set:
 ./gradlew :app:testDebugUnitTest
 ```
 
-The live Binance contract check is opt-in, so the default build stays deterministic:
-
-```bash
-LIVE_BINANCE_TEST=true ./gradlew :sharedLogic:testAndroidHostTest --tests "*LiveBinanceContractTest"
-```
-
 ---
 
 ## Safety and trust

@@ -63,6 +63,16 @@ kotlin {
     }
 }
 
+// The JVM SQLite driver used by androidHostTest has one shared connection, while the
+// stores run every database call on Dispatchers.Default. Two overlapping transactions
+// on that connection make SQLDelight's driver throw before it begins, which leaks a
+// phantom transaction on the worker: later writes auto-commit one statement at a time
+// and their change notifications are deferred to it forever. One scheduler thread keeps
+// database access serialized, matching what the shared connection can actually do.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    systemProperty("kotlinx.coroutines.scheduler.core.pool.size", "1")
+}
+
 detekt {
     buildUponDefaultConfig = true
     parallel = true

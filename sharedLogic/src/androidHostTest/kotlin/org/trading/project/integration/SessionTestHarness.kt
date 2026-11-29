@@ -3,6 +3,7 @@
 package org.trading.project.integration
 
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.coroutineContext
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -223,17 +225,77 @@ internal fun sessionTestOn(
 }
 
 /**
- * Waits on the real clock while still letting the test dispatcher run session
- * coroutines. Virtual time must not advance here because that would trigger
- * freshness and hourly timers while a real SQLite operation is in flight.
+ * Waits on the real clock while letting the test dispatcher run session coroutines.
+ *
+ * Polling with [yield] is not safe here: whenever the test coroutine suspends,
+ * `runTest`'s work runner advances the scheduler's virtual clock to the next timer
+ * event. The session's 1s freshness and 60s ticker/equity timers then fire in a
+ * burst, so a poll can burn through simulated hours and queue unbounded SQLite work
+ * behind the test JVM's single database worker. Instead, drain only the tasks that
+ * are due at the current virtual time and block the test thread for the poll
+ * interval: the work runner cannot run while we block, so virtual time stays put
+ * while real SQLite work completes.
  */
-internal suspend fun awaitUntil(description: String, condition: () -> Boolean) {
-    val deadline = System.nanoTime() + 10_000_000_000L
+internal suspend fun awaitUntil(
+    description: String,
+    detail: (() -> String)? = null,
+    condition: () -> Boolean,
+) {
+    val scheduler = coroutineContext[TestCoroutineScheduler]
+    val startedAt = System.nanoTime()
+    val startedVirtual = scheduler?.currentTime
+    var polls = 0
     while (!condition()) {
-        if (System.nanoTime() > deadline) {
-            throw AssertionError("Timed out waiting for $description")
+        val elapsedNanos = System.nanoTime() - startedAt
+        if (elapsedNanos >= AWAIT_TIMEOUT_NANOS) {
+            throw AssertionError(
+                timeoutMessage(description, elapsedNanos, polls, startedVirtual, scheduler, detail),
+            )
         }
-        yield()
-        withContext(Dispatchers.Default) { Thread.sleep(2) }
+        if (scheduler != null) {
+            scheduler.runCurrent()
+            if (condition()) return
+            Thread.sleep(POLL_INTERVAL_MILLIS)
+        } else {
+            yield()
+            withContext(Dispatchers.Default) { Thread.sleep(POLL_INTERVAL_MILLIS) }
+        }
+        polls++
     }
 }
+
+private fun timeoutMessage(
+    description: String,
+    elapsedNanos: Long,
+    polls: Int,
+    startedVirtual: Long?,
+    scheduler: TestCoroutineScheduler?,
+    detail: (() -> String)?,
+): String = buildString {
+    append("Timed out after ${elapsedNanos / 1_000_000} ms ($polls polls) waiting for $description")
+    if (scheduler != null && startedVirtual != null) {
+        append("; virtual clock +${scheduler.currentTime - startedVirtual} ms")
+    }
+    if (detail != null) {
+        append("; last state: ")
+        append(runCatching(detail).getOrElse { "unavailable (${it.message})" })
+    }
+}
+
+private const val AWAIT_TIMEOUT_NANOS = 20_000_000_000L
+private const val POLL_INTERVAL_MILLIS = 1L
+
+internal fun AppUiState.marketDiagnostics(): String =
+    "availability=$priceAvailability, connected=$connected, submitting=$submitting, " +
+        "walletRevision=${wallet?.revision}, ledger=${ledger.size}, message=$message"
+
+internal fun AppUiState.valuationDiagnostics(): String =
+    "availability=$priceAvailability, connected=$connected, walletRevision=${wallet?.revision}, " +
+        "btc=${wallet?.btcBalance?.toPlainString()}, valuation=${portfolio?.valuation}, " +
+        "livePrice=${livePrice?.price?.toPlainString()}"
+
+internal fun AppUiState.limitOrderDiagnostics(): String =
+    "availability=$priceAvailability, walletRevision=${wallet?.revision}, " +
+        "openOrders=${openOrders.map { "${it.localOrderId}:${it.limitPrice.toPlainString()}" }}, " +
+        "submitting=$submitting, priceInput=$priceInput, amountInput=$amountInput, " +
+        "inputError=$inputError, message=$message"

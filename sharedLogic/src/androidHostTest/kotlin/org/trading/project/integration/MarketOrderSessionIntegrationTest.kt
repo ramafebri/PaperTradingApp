@@ -13,13 +13,21 @@ class MarketOrderSessionIntegrationTest {
     fun freshTickThenBuyCommitsToStoreAndDatabase() = sessionTest { harness, database ->
         harness.emitConnected(1)
         harness.emitTick("50000")
-        awaitUntil("live price") { harness.state.value.priceAvailability == PriceAvailability.LIVE }
+        awaitUntil("live price", detail = { harness.state.value.marketDiagnostics() }) {
+            harness.state.value.priceAvailability == PriceAvailability.LIVE
+        }
 
         harness.dispatch(AppIntent.AmountChanged("1000"))
         harness.dispatch(AppIntent.SubmitOrder)
 
-        awaitUntil("committed fill") { harness.state.value.ledger.size == 1 }
-        awaitUntil("wallet update") { harness.state.value.wallet?.revision == 1L }
+        awaitUntil("committed fill", detail = { harness.state.value.marketDiagnostics() }) {
+            harness.state.value.ledger.size == 1
+        }
+        awaitUntil("wallet update", detail = {
+            harness.state.value.marketDiagnostics()
+        }) {
+            harness.state.value.wallet?.revision == 1L
+        }
 
         assertEquals(1, harness.state.value.ledger.size)
         assertWallet(database.db, usd = "9000", btc = "0.02", costBasis = "1000", realizedPnl = "0", revision = 1)
@@ -30,18 +38,28 @@ class MarketOrderSessionIntegrationTest {
     fun freshTickThenSellCommitsToStoreAndDatabase() = sessionTest { harness, database ->
         harness.emitConnected(1)
         harness.emitTick("50000")
-        awaitUntil("live price") { harness.state.value.priceAvailability == PriceAvailability.LIVE }
+        awaitUntil("live price", detail = { harness.state.value.marketDiagnostics() }) {
+            harness.state.value.priceAvailability == PriceAvailability.LIVE
+        }
 
         harness.dispatch(AppIntent.AmountChanged("10000"))
         harness.dispatch(AppIntent.SubmitOrder)
-        awaitUntil("buy fill") { harness.state.value.ledger.size == 1 }
+        awaitUntil("buy fill", detail = { harness.state.value.marketDiagnostics() }) {
+            harness.state.value.ledger.size == 1
+        }
 
         harness.dispatch(AppIntent.SelectSide(OrderSide.SELL))
         harness.dispatch(AppIntent.AmountChanged("0.1"))
         harness.dispatch(AppIntent.SubmitOrder)
 
-        awaitUntil("sell fill") { harness.state.value.ledger.size == 2 }
-        awaitUntil("wallet update") { harness.state.value.wallet?.revision == 2L }
+        awaitUntil("sell fill", detail = { harness.state.value.marketDiagnostics() }) {
+            harness.state.value.ledger.size == 2
+        }
+        awaitUntil("wallet update", detail = {
+            harness.state.value.marketDiagnostics()
+        }) {
+            harness.state.value.wallet?.revision == 2L
+        }
 
         assertEquals(2, harness.state.value.ledger.size)
         assertWallet(database.db, usd = "5000", btc = "0.1", costBasis = "5000", realizedPnl = "0", revision = 2)
