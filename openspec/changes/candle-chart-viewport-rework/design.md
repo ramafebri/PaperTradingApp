@@ -9,12 +9,17 @@ candles (500, REST limit) + interval
        opening/closing/low/high/volume
        directions     resolved once per candle, keyed by open time
        xStep          = interval duration
-  -> ChartWindow        the visible slice; a view over the same lists
-  -> price pane (candlestick) + volume pane (column), each a separate Vico chart
+  -> full model per pane (candlestick, column)
+  -> one VicoScrollState + one VicoZoomState shared by both hosts
+  -> ChartWindowPublisher
+       visible window from scroll/zoom, rounded outward to 8 candles
+       -> ChartWindow (a view over the series)
+       -> priceScale and volumeScale published through ExtraStore
 ```
 
-Later stages move the viewport into Vico (`VicoScrollState`/`VicoZoomState`) and publish a rounded
-visible window through `ExtraStore`; the series and its x space stay exactly as they are here.
+`ChartWindow` is therefore not the rendered slice: it is the bucket the y axes are fitted to. The
+data lists in the Vico models are never rebuilt for a pan, and `ChartGeometry` mirrors the formulas
+Vico uses so the publisher's window matches what the panes draw.
 
 ## Decisions
 
@@ -79,6 +84,22 @@ a lookup table over its result.
 ## Vico 3.3.1 behaviours this relies on
 
 - Ranges are recomputed only in `remember(chart, model)`; scroll and zoom never refit the y axis.
+  Extras-only updates go through `CartesianChartModelProducer`'s cached-partials path, which copies
+  the model with the new extras and recomputes ranges without rebuilding the data lists.
 - `Zoom.Content` subtracts `unscalablePadding` before dividing.
 - `HorizontalAxis` draws labels only from `getLabelValues`, and clips them to the axis line range.
 - `CartesianChartHost` remembers the chart on `getXStep`, so the lambda must be remembered.
+- A `VicoScrollState` and a `VicoZoomState` can be passed to more than one `CartesianChartHost`;
+  each host calls `update` with its own layer dimensions, so the panes must measure identically.
+- `Modifier.scrollable` with a horizontal orientation leaves vertical drags to a parent scroll
+  container, and `xSnapStep` makes the fling settle on candle boundaries.
+- One `VicoZoomState` emits each zoom compensation to every host collecting it; the compensation is
+  a `Scroll.Absolute`, so applying it twice is a no-op.
+
+## The window is computed, not read back
+
+Vico exposes the visible range only inside its drawing context, so `ChartWindowPublisher` derives
+the same window from `scrollState.value`, `zoomState.value`, the plot width and the bar metrics:
+`xSpacing = (barWidth + gap) * zoom`, the start padding is half a bar times the zoom, and the content
+width is the x range in steps times the spacing plus both paddings. `ChartGeometry` is that math,
+tested on its own; a few pixels of error are absorbed by the outward-rounded bucket.

@@ -32,26 +32,33 @@ viewport with Vico's native scroll and need a manual device pass.
 
 ## 3. Geometry parity and rebuild churn
 
-- [ ] 3.1 Hoist Vico's default candlestick interpolator into `remember` (the default is a new
+- [x] 3.1 Hoist Vico's default candlestick interpolator into `remember` (the default is a new
       instance per composition and is part of the layer's `remember` key).
-- [ ] 3.2 Extract the shared chart style and a geometry helper both panes use.
-- [ ] 3.3 Test that both panes produce the same `xSpacing` for the same width and count.
+- [x] 3.2 Extract `ChartStyle` (bar width, spacing, axis width, components) and `ChartGeometry`
+      (x spacing, content width, visible window, bucket indexes); both panes read the style.
+- [x] 3.3 Test the geometry: zoom scales spacing and padding, the visible span is the plot width in
+      candles, scroll 0/end land half a bar outside the first/last candle, and buckets round outward
+      inside the series (`ChartGeometryTest`).
 
 ## 4. Native scroll, full model, window buckets
 
-- [ ] 4.1 Render the full series and drive it with one `VicoScrollState` and one `VicoZoomState`
-      shared by both hosts, with `xSnapStep = interval` and stick-to-end only when already at the end.
-- [ ] 4.2 Publish the visible window rounded outward to 8 candles through `ExtraStore`, with the
-      price and volume scales computed per bucket.
-- [ ] 4.3 Replace the custom viewport transform with frame-coalesced scroll and zoom calls; keep the
-      horizontal-versus-vertical gesture arbitration.
-- [ ] 4.4 Delete `CandleViewport` and its tests.
+- [x] 4.1 Render the full series and drive it with one `VicoScrollState` and one `VicoZoomState`
+      shared by both hosts (`CandleViewport`), with `xSnapStep = interval`, `Zoom.x` bounds, and
+      stick-to-end only when the viewport was already at the end.
+- [x] 4.2 Publish the visible window rounded outward to 8 candles through `ExtraStore`, with the
+      price and volume scales computed per bucket (`ChartWindowPublisher`).
+- [x] 4.3 Replace the custom viewport transform with Vico's own horizontal `scrollable` and pinch
+      detection; the hand-written gesture router and `widthPx` math are gone.
+- [x] 4.4 Delete `CandleViewport` (the item-slicing viewport) and its tests; `CandleViewport` now
+      names the shared scroll/zoom holder instead.
 
 ## 5. Verification
 
 - [x] 5.1 `./gradlew :app:testDebugUnitTest`
 - [x] 5.2 `./gradlew :app:assembleDebug`
-- [ ] 5.3 Manual Android pass: volume colours and bar/candle alignment at 5/30/120 candles and while
-      panning, date labels on every interval and at two widths, interval switches, a live 1m tick,
-      and the cached chart offline.
+- [ ] 5.3 Manual Android pass: pan and pinch on both panes (nothing appears to move in steps, and a
+      fling settles on a candle), the y axis rescales every eight candles of panning, the date
+      labels keep covering the width while scrolling, interval switches start at the latest candle,
+      a live 1m tick keeps the viewport pinned only when it was at the end, and dragging vertically
+      on the chart still scrolls the page.
 - [x] 5.4 Confirm no trading request is added and `canSubmitOrder` is unchanged.

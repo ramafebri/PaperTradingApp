@@ -5,6 +5,7 @@ import kotlin.math.roundToLong
 import org.trading.project.domain.math.PriceAxisScale
 import org.trading.project.domain.math.priceAxisScale
 import org.trading.project.domain.model.Candle
+import org.trading.project.domain.model.Decimal
 import org.trading.project.domain.model.Interval
 
 /** The colour a candle's body and its volume bar share. */
@@ -55,10 +56,10 @@ internal class ChartSeries(
 }
 
 /**
- * The candles currently on screen.
+ * The candles a published y-fit bucket covers.
  *
- * Only the visible slice feeds Vico's intrinsic y range, so the price axis stays fitted to what is
- * on screen. The x values remain the absolute candle times of the whole series.
+ * The bucket is a view over the series, so it costs a sub-list rather than a copy. The price and
+ * volume scales are computed here, once per bucket, in exact decimal math.
  */
 @Immutable
 internal class ChartWindow(
@@ -86,5 +87,12 @@ internal class ChartWindow(
     val priceScale: PriceAxisScale = priceAxisScale(
         low = candles.minOf { it.low },
         high = candles.maxOf { it.high },
+    )
+
+    /** A zero-based scale for the volume pane; zero stays the floor even when every bar is tiny. */
+    val volumeScale: PriceAxisScale = priceAxisScale(
+        low = Decimal.ZERO,
+        high = candles.maxOf { it.volume },
+        minimum = Decimal.ZERO,
     )
 }

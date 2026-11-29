@@ -85,6 +85,16 @@ class ChartSeriesTest {
     }
 
     @Test
+    fun theVolumeScaleStaysZeroBasedAboveTheWindowMaximum() {
+        val series = series(count = 4, interval = Interval.ONE_DAY)
+        val window = series.window(startIndex = 0, count = 4)
+
+        assertTrue(window.volumeScale.min <= Decimal.ZERO)
+        assertTrue(window.volumeScale.min >= Decimal.ZERO)
+        assertTrue(window.volumeScale.max > Decimal.fromLong(10))
+    }
+
+    @Test
     fun aWindowIsAViewOverTheWholeSeries() {
         val series = series(count = 40, interval = Interval.ONE_DAY)
         val window = series.window(startIndex = 10, count = 5)

@@ -208,6 +208,18 @@ Portfolio valuation semantics: `AppUiState.portfolio` is derived once by `withDe
   pane and pulls the bars off their candles.
 - Do not use Vico's default `getXStep` for candles: pass `ChartSeries.xStep` (the interval duration),
   otherwise a missing candle shortens the step and compresses the rest of the series.
+- Do not model the candle chart's viewport as data. Both panes render the whole series and share one
+  `VicoScrollState` and one `VicoZoomState`; slicing the model per viewport is what made panning
+  step whole candles and rebuild both charts on every pointer event.
+- Do not expect Vico to refit the y axis on scroll: ranges are recomputed only when the model or its
+  extras change. The visible window is published as an 8-candle bucket (`ChartWindowPublisher`), so
+  the axis rescales once per bucket and the data lists are never rebuilt for a pan.
+- Do not pass the default `drawingModelInterpolator` to `rememberCandlestickCartesianLayer` without
+  remembering it: Vico's default is a new instance per composition and is part of the layer's
+  `remember` key, so the chart would be rebuilt every recomposition.
+- Do not duplicate the panes' bar width, spacing or axis width; they live in `ChartStyle`, and
+  `ChartGeometry` derives the shared x spacing from them. A pane that measures differently pulls the
+  volume bars off their candles.
 - Do not make trading depend on the 24-hour ticker. It is display-only and refreshes independently.
 - Do not treat a reconnected WebSocket session as fresh automatically; a new live snapshot with a current session ID is required.
 - Do not round stored values. Round only for display with `roundedForDisplay`/`TradeMath.displayUsd`.
