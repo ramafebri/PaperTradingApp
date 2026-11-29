@@ -1,6 +1,7 @@
 package org.trading.project.ui.market.chart
 
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -12,143 +13,115 @@ import org.trading.project.domain.model.Interval
 internal data class DateAxisTick(val xMillis: Long, val text: String)
 
 /**
- * Calendar-aligned ticks for the candle chart's date axis.
+ * Binance-style date-axis ticks for the candle chart.
  *
- * Ticks sit on boundaries of the data's own grid (the hour, UTC day, Monday, or month start), so
- * they coincide with candle open times, and the step comes from the visible span rather than from
- * one label's pixel width, so labels spread over the whole plot instead of crowding the left edge.
+ * A label is drawn every `strideCandles` candles, and the stride is derived from the room one label
+ * needs rather than from a label count. Ticks always sit on candle open times: epoch multiples of
+ * the stride step for the fixed intervals, Monday 00:00 UTC for `1w` and the 1st 00:00 UTC for `1M`,
+ * matching what `CandleValidator` requires of those candles.
  */
 internal object DateAxisTicks {
-    const val MIN_LABELS = 2
-    const val MAX_LABELS = 4
+    /** Minimum free space between two neighbouring labels, in pixels. */
+    const val LABEL_GAP_PX = 16f
 
-    /** Minimum space between two neighbouring labels, leaving room for their glyphs' side bearings. */
-    private const val LABEL_GAP_PX = 16f
+    private const val DAY = 86_400_000L
+    private const val WEEK_DAYS = 7L
+    private const val MONTHS_PER_YEAR = 12
+    private const val MONTH_BUDGET_FACTOR = 30f / 28f
 
-    private const val MINUTE = 60_000L
-    private const val HOUR = 60 * MINUTE
-    private const val DAY = 24 * HOUR
-
-    private val SUB_DAY_STEPS = longArrayOf(
-        MINUTE,
-        2 * MINUTE,
-        5 * MINUTE,
-        10 * MINUTE,
-        15 * MINUTE,
-        30 * MINUTE,
-        HOUR,
-        2 * HOUR,
-        3 * HOUR,
-        4 * HOUR,
-        6 * HOUR,
-        8 * HOUR,
-        12 * HOUR,
-        18 * HOUR,
-    )
-
-    private val DAY_STEPS = longArrayOf(1, 2, 3, 7, 14, 28, 56, 91, 182, 365, 730, 1_460, 2_920)
-
-    /** Month steps in months; every step is a whole number of years or a simple fraction of one. */
-    private val MONTH_STEPS = intArrayOf(1, 2, 3, 6, 12, 24, 36, 60, 120, 240)
-
-    private val MONTH_NAMES = arrayOf(
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    )
-
-    /** How many labels fit across [plotWidthPx] given the widest label's width. */
-    fun maxLabels(plotWidthPx: Float, labelWidthPx: Float): Int {
-        if (plotWidthPx <= 0f || labelWidthPx <= 0f) return MAX_LABELS
-        val fit = (plotWidthPx / (labelWidthPx + LABEL_GAP_PX)).toInt()
-        return fit.coerceIn(MIN_LABELS, MAX_LABELS)
+    /**
+     * How many candles to skip between labels so two of them keep [budgetPx] apart.
+     *
+     * Month candles are not a fixed length: a one-month stride can span only 28 days. The budget is
+     * widened by 30/28 for [Interval.ONE_MONTH] so a February pair cannot touch.
+     */
+    fun strideCandles(budgetPx: Float, spacingPx: Float, interval: Interval): Int {
+        if (budgetPx <= 0f || spacingPx <= 0f) return 1
+        val effectiveBudget =
+            if (interval == Interval.ONE_MONTH) budgetPx * MONTH_BUDGET_FACTOR else budgetPx
+        return ceil(effectiveBudget / spacingPx).toInt().coerceAtLeast(1)
     }
 
-    /** The ticks to draw, each with the text the axis shows for it. */
+    /** The labelled ticks inside `startMillis..endMillis`, ascending. */
     fun labels(
         startMillis: Long,
         endMillis: Long,
         interval: Interval,
-        maxLabels: Int,
+        strideCandles: Int,
         timeZone: TimeZone,
     ): List<DateAxisTick> {
-        val ticks = ticks(startMillis, endMillis, interval, maxLabels)
-        if (ticks.isEmpty()) return emptyList()
-        val firstYear = yearOf(ticks.first(), timeZone)
-        val lastYear = yearOf(ticks.last(), timeZone)
-        var previousYear = firstYear
-        return ticks.mapIndexed { index, millis ->
-            val year = yearOf(millis, timeZone)
-            val includeYear = when {
-                interval != Interval.ONE_DAY && interval != Interval.ONE_WEEK -> false
-                year != previousYear -> true
-                index == 0 && firstYear != lastYear -> true
-                else -> false
-            }
-            previousYear = year
-            DateAxisTick(millis, formatText(millis, interval, timeZone, includeYear))
-        }
-    }
-
-    /** The x values of the ticks inside `startMillis..endMillis`, ascending. */
-    fun ticks(
-        startMillis: Long,
-        endMillis: Long,
-        interval: Interval,
-        maxLabels: Int,
-    ): List<Long> {
         if (endMillis < startMillis) return emptyList()
-        if (endMillis == startMillis) return listOf(startMillis)
-        return if (interval == Interval.ONE_MONTH) {
-            monthTicks(startMillis, endMillis, maxLabels)
-        } else {
-            val span = endMillis - startMillis
-            val step =
-                if (interval.durationMillis >= DAY) {
-                    dayStep(span, interval.durationMillis / DAY, maxLabels) * DAY
-                } else {
-                    subDayStep(span, interval.durationMillis, maxLabels)
-                }
-            if (step >= DAY) {
-                dayTicks(startMillis, endMillis, step / DAY)
+        val stride = strideCandles.coerceAtLeast(1)
+        val ticks =
+            if (interval.isCalendarBased) {
+                calendarTicks(startMillis, endMillis, interval, stride)
             } else {
-                subDayTicks(startMillis, endMillis, step)
+                fixedTicks(startMillis, endMillis, interval, stride)
+            }
+        return ticks.map { DateAxisTick(it, formatText(it, interval, timeZone)) }
+    }
+
+    /** The stride-grid tick closest to [millis], for when a window holds no tick of its own. */
+    fun nearestTick(millis: Long, interval: Interval, strideCandles: Int): Long {
+        val stride = strideCandles.coerceAtLeast(1)
+        return when (interval) {
+            Interval.ONE_WEEK -> {
+                val week = floorDiv(floorDiv(millis, DAY) + 3, WEEK_DAYS)
+                val nearestWeek = floorDiv(week + stride / 2, stride.toLong()) * stride
+                (nearestWeek * WEEK_DAYS - 3) * DAY
+            }
+
+            Interval.ONE_MONTH -> {
+                val month = monthIndexOf(millis).toLong()
+                val nearestMonth = floorDiv(month + stride / 2, stride.toLong()) * stride
+                monthStartMillis(nearestMonth.toInt())
+            }
+
+            else -> {
+                val step = stepMillis(interval, stride)
+                floorDiv(millis + step / 2, step) * step
             }
         }
     }
 
-    /** The axis text for [millis]; [includeYear] only matters for the day and week formats. */
-    fun formatText(
-        millis: Long,
-        interval: Interval,
-        timeZone: TimeZone,
-        includeYear: Boolean,
-    ): String {
+    /** The axis text for [millis], rendered in [timeZone]. */
+    fun formatText(millis: Long, interval: Interval, timeZone: TimeZone): String {
         val dateTime = Instant.fromEpochMilliseconds(millis).toLocalDateTime(timeZone)
-        val month = MONTH_NAMES[dateTime.month.ordinal]
         return when (interval) {
             Interval.ONE_MINUTE, Interval.FIFTEEN_MINUTES, Interval.ONE_HOUR ->
                 String.format(Locale.US, "%02d:%02d", dateTime.hour, dateTime.minute)
 
-            Interval.ONE_DAY, Interval.ONE_WEEK ->
-                if (includeYear) "$month ${dateTime.day}, ${dateTime.year}"
-                else "$month ${dateTime.day}"
-
-            Interval.ONE_MONTH -> "$month ${dateTime.year}"
+            Interval.ONE_DAY, Interval.ONE_WEEK, Interval.ONE_MONTH ->
+                String.format(
+                    Locale.US,
+                    "%04d-%02d-%02d %02d:%02d",
+                    dateTime.year,
+                    dateTime.month.ordinal + 1,
+                    dateTime.day,
+                    dateTime.hour,
+                    dateTime.minute,
+                )
         }
     }
 
-    private fun subDayStep(span: Long, minimum: Long, maxLabels: Int): Long {
-        val limit = (maxLabels - 1).coerceAtLeast(1)
-        return SUB_DAY_STEPS.firstOrNull { it >= minimum && span / it <= limit }
-            ?: DAY_STEPS.first() * DAY
+    private fun calendarTicks(
+        startMillis: Long,
+        endMillis: Long,
+        interval: Interval,
+        stride: Int,
+    ): List<Long> = when (interval) {
+        Interval.ONE_WEEK -> weeklyTicks(startMillis, endMillis, stride)
+        Interval.ONE_MONTH -> monthlyTicks(startMillis, endMillis, stride)
+        else -> error("Not a calendar-based interval: $interval")
     }
 
-    private fun dayStep(span: Long, minimumDays: Long, maxLabels: Int): Long {
-        val limit = (maxLabels - 1).coerceAtLeast(1)
-        val spanDays = span / DAY
-        return DAY_STEPS.firstOrNull { it >= minimumDays && spanDays / it <= limit } ?: DAY_STEPS.last()
-    }
-
-    private fun subDayTicks(startMillis: Long, endMillis: Long, step: Long): List<Long> {
+    private fun fixedTicks(
+        startMillis: Long,
+        endMillis: Long,
+        interval: Interval,
+        stride: Int,
+    ): List<Long> {
+        val step = stepMillis(interval, stride)
         val ticks = ArrayList<Long>()
         var tick = ceilDiv(startMillis, step) * step
         while (tick <= endMillis) {
@@ -158,59 +131,49 @@ internal object DateAxisTicks {
         return ticks
     }
 
-    private fun dayTicks(startMillis: Long, endMillis: Long, stepDays: Long): List<Long> {
-        val startDay = floorDiv(startMillis, DAY)
-        val endDay = floorDiv(endMillis, DAY)
-        val firstDay =
-            if (stepDays % 7 == 0L) {
-                val stepWeeks = stepDays / 7
-                ceilDiv(mondayIndexOf(startDay), stepWeeks) * stepWeeks * 7 - 3
-            } else {
-                ceilDiv(startDay, stepDays) * stepDays
-            }
+    /** Mondays 00:00 UTC. Epoch day 0 is a Thursday, so week 0's Monday is epoch day -3 (1969-12-29). */
+    private fun weeklyTicks(startMillis: Long, endMillis: Long, stride: Int): List<Long> {
+        val startWeek = floorDiv(floorDiv(startMillis, DAY) + 3, WEEK_DAYS)
+        var week = ceilDiv(startWeek, stride.toLong()) * stride
         val ticks = ArrayList<Long>()
-        var day = firstDay
-        while (day <= endDay) {
-            if (day >= startDay) ticks += day * DAY
-            day += stepDays
+        while (true) {
+            val tick = (week * WEEK_DAYS - 3) * DAY
+            if (tick > endMillis) break
+            if (tick >= startMillis) ticks += tick
+            week += stride
         }
         return ticks
     }
 
-    private fun monthTicks(startMillis: Long, endMillis: Long, maxLabels: Int): List<Long> {
-        val startMonth = monthIndexOf(startMillis)
-        val endMonth = monthIndexOf(endMillis)
-        val limit = (maxLabels - 1).coerceAtLeast(1)
-        val spanMonths = endMonth - startMonth
-        val stepMonths = MONTH_STEPS.firstOrNull { spanMonths / it <= limit } ?: MONTH_STEPS.last()
+    /** The 1st of each month at 00:00 UTC. */
+    private fun monthlyTicks(startMillis: Long, endMillis: Long, stride: Int): List<Long> {
+        val startMonth = monthIndexOf(startMillis).toLong()
+        var month = ceilDiv(startMonth, stride.toLong()).toInt() * stride
         val ticks = ArrayList<Long>()
-        var month = ceilDiv(startMonth.toLong(), stepMonths.toLong()).toInt() * stepMonths
-        while (month <= endMonth) {
-            val millis = monthStartMillis(month)
-            if (millis in startMillis..endMillis) ticks += millis
-            month += stepMonths
+        while (true) {
+            val tick = monthStartMillis(month)
+            if (tick > endMillis) break
+            if (tick >= startMillis) ticks += tick
+            month += stride
         }
         return ticks
     }
 
     private fun monthIndexOf(millis: Long): Int {
         val date = Instant.fromEpochMilliseconds(millis).toLocalDateTime(TimeZone.UTC).date
-        return date.year * 12 + date.month.ordinal
+        return date.year * MONTHS_PER_YEAR + date.month.ordinal
     }
 
     private fun monthStartMillis(monthIndex: Int): Long {
-        val year = floorDiv(monthIndex.toLong(), 12).toInt()
-        val month = (monthIndex - year * 12) + 1
+        val year = floorDiv(monthIndex.toLong(), MONTHS_PER_YEAR.toLong()).toInt()
+        val month = (monthIndex - year * MONTHS_PER_YEAR) + 1
         return LocalDate(year = year, month = month, day = 1)
             .atStartOfDayIn(TimeZone.UTC)
             .toEpochMilliseconds()
     }
 
-    private fun yearOf(millis: Long, timeZone: TimeZone): Int =
-        Instant.fromEpochMilliseconds(millis).toLocalDateTime(timeZone).year
-
-    /** Epoch day index (1970-01-01 is 0) of the Monday that starts [day]'s week. */
-    private fun mondayIndexOf(day: Long): Long = floorDiv(day + 3, 7)
+    private fun stepMillis(interval: Interval, strideCandles: Int): Long =
+        interval.durationMillis * strideCandles.coerceAtLeast(1).toLong()
 
     private fun floorDiv(value: Long, divisor: Long): Long {
         val quotient = value / divisor

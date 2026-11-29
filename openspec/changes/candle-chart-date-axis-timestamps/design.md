@@ -1,15 +1,4 @@
-# Design: Candle Chart Date-Axis Timestamps
-
-## The invariant
-
-A tick marks a candle's open time; its text is that instant rendered in one zone. Both come from
-the same epoch millisecond value, so the two can never disagree about the day as long as the zone is
-the same one used for the text.
-
-That is the whole fix for the west-of-UTC defect: today the position is UTC and the text is local,
-which is two zones for one instant. Keeping the position on the UTC boundary and formatting it in
-the display zone is consistent, because the printed time says which instant it is. `2026-11-15
-20:00` under the Nov 16 candle is correct: it is the same moment, named in New York.
+# Design: Candle Chart Date-Axis Placement and Timestamps
 
 ## Format
 
@@ -18,85 +7,94 @@ the display zone is consistent, because the printed time says which instant it i
 | `1m`, `15m`, `1h` | `HH:mm` | `07:00` |
 | `1d`, `1w`, `1M` | `yyyy-MM-dd HH:mm` | `2026-11-16 07:00` |
 
-The time is always printed for `1d` and above, including when the device is at UTC+0. A uniform
-width is what the pixel budget below needs, and a conditional suffix would make the axis width jump
-when the zone changes.
+The time is printed for `1d` and above even when the device sits at UTC+0. A uniform width is what
+the stride budget needs, and the time is what keeps a boundary that is not local midnight
+unambiguous. `yyyy` covers the first label and every year change, so `includeYear` and its
+`previousYear` walk disappear.
 
-Year handling disappears: `yyyy` covers the first label and every year change, so the `includeYear`
-parameter and its `previousYear` walk are removed.
+A tick's text is always its own instant rendered in the display zone. On a UTC-4 device the
+2026-11-16 00:00Z tick reads `2026-11-15 20:00`: it names the same moment the Nov 16 candle opened,
+which is not the same thing as naming the local day.
 
-## Pixel budget instead of a label count
+## Stride
 
-Vico hands the placer the label width it must fit (`maxLabelWidth`) and the x spacing
-(`layerDimensions.xSpacing`, pixels per bar). One label needs
+Vico hands the placer the width one label needs (`maxLabelWidth`) and the current x spacing
+(`layerDimensions.xSpacing`, pixels per candle):
 
 ```text
-minStepPx   = maxLabelWidth + LABEL_GAP_PX        // 16 px gap, as today
-barsPerLabel = ceil(minStepPx / xSpacing)
-step        = smallest ladder step >= barsPerLabel bars
+budget          = maxLabelWidth + LABEL_GAP_PX        // 16 px
+effectiveBudget = budget * 30/28 for 1M, else budget
+stride          = ceil(effectiveBudget / xSpacing)     // in candles, at least 1
 ```
 
-This is the rule every exchange-side renderer uses, and it is measurable on the Binance app
-screenshots: a 30-day window at ~9 px/bar with a ~120 px label gives a 13-bar step; max zoom at
-~46 px/bar with a ~145 px label gives a 4-bar step. Neither is a calendar class, which is why that
-app prints `Nov 5`, `Nov 18`, `Nov 22`, `Nov 26`. This app keeps the calendar anchoring and takes
-only the spacing rule.
+`DateAxisTicks.strideCandles(budgetPx, spacingPx, interval)` is the pure part; the placer owns the
+Vico measurements. Deleting the count cap means a wide plot simply gets more labels and a narrow one
+fewer, with no special cases.
 
-At phone width (plot ~360 dp, 30 candles) the bar spacing is ~33 px, so a 150 px daily label gives
-`barsPerLabel = 5` and the ladder picks 7 days: the axis lands on Mondays, four or five of them.
+The month widening is the one clamp. A `1M` bar is measured by its nominal 30-day `xStep`, but a
+one-month gap can be only 28 days, so its pixels shrink to 28/30 of the spacing. Widening the budget
+by 30/28 makes `stride * spacing` cover the shortest possible month run; the direct stride-1 test
+still shows that even a February gap keeps the labels themselves from touching.
 
-## Ladder and anchoring
+At phone width a 30-candle daily window has ~33 px between candles, so a ~150 px label gives
+`166 / 33 = 5.03` and a stride of 6: one `1d` label every 6 days.
 
-| Interval | Steps (in bars) | Anchor |
-| --- | --- | --- |
-| `1d` | 1, 2, 3, 7, 14, 28, 56, 91, 182, 365 days | UTC midnight; 7-day multiples snap to Monday |
-| `1d` (past a year) | 1, 2, 3, 6, 12, 24, 36, 60 months | 1st of month, 00:00 UTC |
-| `1w` | 1, 2, 4, 8, 13, 26, 52 weeks | Monday 00:00 UTC |
-| `1M` | 1, 2, 3, 6, 12, 24, 36 months | 1st of month, 00:00 UTC |
-| `1m`, `15m`, `1h` | existing minute/hour ladder | whole minutes/hours |
+## Anchoring
 
-Two rules change from today:
+Every tick must be a candle open time. `CandleValidator` is the authority: it rejects a weekly candle
+that does not open on Monday 00:00 UTC and a monthly candle that does not open on the 1st 00:00 UTC,
+while the remaining intervals must open on a multiple of their duration.
 
-- `365` and `730` day steps are removed from the day ladder. They are not week multiples, so they
-  take the "epoch multiple" branch in `dayTicks` and drift off the calendar. Ranges that wide are
-  better served by month starts, which the `1d` interval now reaches for.
-- The ladder is chosen by `barsPerLabel` rather than by a label count, so a wide plot gets more
-  labels and a narrow one gets fewer without a special case.
+- `1m`, `15m`, `1h`, `1d`: epoch multiples of `stride * interval.durationMillis`.
+  `first = ceilDiv(visibleStart, step) * step`.
+- `1w`: the Monday grid. With `day = floorDiv(millis, DAY)` and `week = floorDiv(day + 3, 7)`
+  (1970-01-01 is a Thursday, so week 0's Monday is epoch day -3),
+  `firstWeek = ceilDiv(week(visibleStart), stride) * stride`, the first tick is
+  `firstWeek * 7 - 3` days, and the step is `stride * 7` days.
+- `1M`: the month-start grid. With
+  `month = utcYear * 12 + (utcMonth - 1)` (zero-based), the first tick is
+  `ceilDiv(month(visibleStart), stride) * stride`, stepped by `stride` months and converted to
+  00:00 UTC on the 1st.
+
+`DateAxisTicks.nearestTick` mirrors the same branch per interval, so the placer's single-label
+fallback can only land on a candle open as well. The `Interval.isCalendarBased` flag chooses between
+the calendar grids and the epoch grid; no step ladder returns.
 
 ## Edges
 
-A tick whose text would be clipped is dropped, as today (`px >= halfLabelWidth && px <= plotWidth -
-halfLabelWidth`), because the placer cannot reserve layer padding without breaking pane alignment.
-The fallback changes: if the filter leaves nothing (a 5-candle window with a 16-character label can
-hold one label at most, and it may sit off-centre), draw the single tick nearest the plot centre
-rather than the whole unfiltered list. One centred label is readable; two overlapping edge labels
-are not.
+A tick whose text would be clipped is dropped, as before, using
+`px >= halfLabelWidth && px <= plotWidth - halfLabelWidth`. The placer still must not reserve layer
+padding: `getStartLayerMargin` and `getEndLayerMargin` stay `0f`, and `getFirstLabelValue` /
+`getLastLabelValue` stay `null`, because Vico turns them into padding that shifts the volume pane
+relative to the price pane.
+
+If the whole-label filter leaves nothing, the placer draws one tick: the stride-grid value nearest
+the window's centre (`DateAxisTicks.nearestTick`). One centred label is readable; two overlapping
+edge labels are not.
 
 ## Width measurement
 
-`getWidthMeasurementLabelValues` currently formats the full range with `MAX_LABELS` to measure the
-axis. Every `1d`/`1w`/`1M` label now has the same width, so one value is enough: return the end of
-the full range. That keeps the axis height decision from depending on a tick list the visible range
-may not produce.
-
-## Acknowledged cost
-
-A 16-character label is about 140 px, so at max zoom the axis shows two labels where `Nov 16` would
-show four, and the visible dates step by days rather than by weeks when zoomed in tight. This is the
-Binance behaviour that was chosen, and it buys an axis that cannot name the wrong day. The
-alternative (short UTC dates with `Nov` rollover at month starts) stays a single change to
-`formatText` if this is revisited later.
+Every `1d`/`1w`/`1M` label now has the same `yyyy-MM-dd HH:mm` width, and every intraday label the
+same `HH:mm` width, so one representative value is enough.
+`getWidthMeasurementLabelValues` returns `fullXRange.endInclusive`.
 
 ## Testing
 
-`DateAxisTicksTest` keeps its role as the pure test of the tick list and changes to:
+`DateAxisTicksTest` covers the pure rules:
 
-- `eachIntervalUsesItsOwnShortFormat` asserts the new `yyyy-MM-dd HH:mm` text and `HH:mm` for
-  intraday.
-- `theDisplayZoneChangesTheTextButNotTheTicks` becomes the regression test for this change: UTC+7
-  reads `2026-11-16 07:00`, UTC-4 reads `2026-11-15 20:00`, and both lists have identical x values.
-- New: a 30-candle `1d` window at phone width yields a 7-day step with ticks on Mondays.
-- New: a long `1d` range falls to month steps on the 1st, and no step is 365 days.
-- `aNarrowPlotGetsFewerLabelsThanAWideOne` is rewritten for the pixel budget.
-- `dailyTicksSitOnUtcMondays` keeps its 90-day case (now a 28-day step) and gains a case for a
-  2-day step that is not Monday-aligned, to pin down that the anchor follows the step.
+- `everyTickIsACandleOpen`: for all six intervals, a grid built the way `CandleValidator` defines it
+  (epoch multiples, Mondays, or month starts) is checked at strides 1-3 and several window offsets;
+  every returned tick must be in the grid. This fails against epoch anchoring for `1w` and `1M`.
+- `weeklyTicksAreMondays` and `monthlyTicksAreMonthStarts` assert the day of week and day of month.
+- A January-March `1M` window at stride 1 keeps neighbouring labels at least `maxLabelWidth` apart;
+  the January-to-February and February-to-March gaps use their real 31- and 28-day spans.
+- UTC+7 and UTC-4 render the same tick at `2026-11-16 07:00` and `2026-11-15 20:00` with identical x
+  values.
+- Adjacent labels keep at least the pixel budget apart across wide and narrow plots; the helper
+  compares each gap by its real millisecond span against the nominal interval duration, so the
+  month grid's 28-31-day steps are measured as they render.
+- 30 daily candles at ~33 px per candle and a ~150 px label give stride 6 and 6-day spacing.
+- A 5-candle window still produces one whole, unclipped label.
+- Every interval produces at least two labels on a wide plot and at least one on a narrow one.
+- `formatText` uses `HH:mm` intraday and `yyyy-MM-dd HH:mm` from `1d` up.
+- `nearestTick` stays on each interval's grid and within half a step of the requested instant.
