@@ -22,11 +22,10 @@ internal class DateAxisItemPlacer(
 ) : HorizontalAxis.ItemPlacer {
     private var labelTexts: Map<Long, String> = emptyMap()
 
-    /** The text for a label the axis is drawing; values outside the last tick list stay short. */
+    /** The text for a label the axis is drawing; values outside the last tick list are formatted directly. */
     fun format(value: Double): String {
         val millis = value.roundToLong()
-        return labelTexts[millis]
-            ?: DateAxisTicks.formatText(millis, interval, timeZone, includeYear = false)
+        return labelTexts[millis] ?: DateAxisTicks.formatText(millis, interval, timeZone)
     }
 
     override fun getLabelValues(
@@ -36,22 +35,26 @@ internal class DateAxisItemPlacer(
         maxLabelWidth: Float,
     ): List<Double> {
         val plotWidth = context.layerBounds.width
+        val xSpacing = context.layerDimensions.xSpacing
+        val budget = maxLabelWidth + DateAxisTicks.LABEL_GAP_PX
+        val stride = DateAxisTicks.strideCandles(budget, xSpacing)
         val xStep = context.ranges.xStep
-        val pxPerMillis =
-            if (xStep > 0.0) context.layerDimensions.xSpacing / xStep.toFloat() else 0f
-        val labels = DateAxisTicks.labels(
-            startMillis = visibleXRange.start.roundToLong(),
-            endMillis = visibleXRange.endInclusive.roundToLong(),
-            interval = interval,
-            maxLabels = DateAxisTicks.maxLabels(plotWidth, maxLabelWidth),
-            timeZone = timeZone,
-        )
+        val pxPerMillis = if (xStep > 0.0) xSpacing / xStep.toFloat() else 0f
+        val startMillis = visibleXRange.start.roundToLong()
+        val endMillis = visibleXRange.endInclusive.roundToLong()
+        val labels = DateAxisTicks.labels(startMillis, endMillis, interval, stride, timeZone)
         val halfLabelWidth = maxLabelWidth / 2f
         val fullyVisible = labels.filter { tick ->
             val px = (tick.xMillis - visibleXRange.start).toFloat() * pxPerMillis
             px >= halfLabelWidth && px <= plotWidth - halfLabelWidth
         }
-        val shown = if (fullyVisible.size >= DateAxisTicks.MIN_LABELS) fullyVisible else labels
+        // No label fits whole: draw the tick nearest the plot centre alone, so two edge labels
+        // never overlap and nothing is clipped.
+        val shown = fullyVisible.ifEmpty {
+            val centreMillis = startMillis + (endMillis - startMillis) / 2
+            val xMillis = DateAxisTicks.nearestTick(centreMillis, interval, stride)
+            listOf(DateAxisTick(xMillis, DateAxisTicks.formatText(xMillis, interval, timeZone)))
+        }
         labelTexts = shown.associate { it.xMillis to it.text }
         return shown.map { it.xMillis.toDouble() }
     }
@@ -60,17 +63,7 @@ internal class DateAxisItemPlacer(
         context: CartesianMeasuringContext,
         layerDimensions: CartesianLayerDimensions,
         fullXRange: ClosedFloatingPointRange<Double>,
-    ): List<Double> =
-        DateAxisTicks
-            .labels(
-                startMillis = fullXRange.start.roundToLong(),
-                endMillis = fullXRange.endInclusive.roundToLong(),
-                interval = interval,
-                maxLabels = DateAxisTicks.MAX_LABELS,
-                timeZone = timeZone,
-            )
-            .map { it.xMillis.toDouble() }
-            .ifEmpty { listOf(fullXRange.endInclusive) }
+    ): List<Double> = listOf(fullXRange.endInclusive)
 
     override fun getHeightMeasurementLabelValues(
         context: CartesianMeasuringContext,
