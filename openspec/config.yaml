@@ -8,23 +8,28 @@ context: |
   Key product decisions:
   - Use Binance BTCUSDT public data, label quote currency as USD (never USDT)
   - Candle REST: GET https://data-api.binance.vision/api/v3/klines
-  - Display-only 24h stats: GET https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT; independent of execution freshness and never gates trading
-  - WebSocket: wss://data-stream.binance.vision/ws/btcusdt@kline_1m
-  - Intervals: 1m, 15m, 1h, 1d (default 1m)
-  - Single local wallet: 10,000 USD initial balance, 0 BTC, no auth
-  - Market orders only (USD amount with 25%/50%/Max presets), zero fees/slippage; Max sell uses whole-cent USD value and may leave BTC dust
-  - Include avg entry price, unrealized/realized PnL, balances, total portfolio value, trade history
+  - Display-only 24h stats (high, low, base volume, quote volume): GET https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT; independent of execution freshness and never gates trading
+  - WebSocket: kline stream for the displayed price; aggregate-trade stream for limit matching and the trade tape
+  - Intervals: 1m, 15m, 1h, 1d, 1w, 1M (default 1m)
+  - Chart volume pane, order-book BTC quantities, and a 20-print aggregate-trade tape; all display-only
+  - Single local wallet: 10,000 USD initial balance, 0 BTC, no auth; simulated top-ups/withdrawals are idempotent cash flows, never a reset and never a payment rail
+  - Market and limit orders; entry presets 25%/50%/Max, modify adds 75%; zero fees/slippage; Max sell uses whole-cent USD value and may leave BTC dust
+  - Open limit orders reserve available USD or BTC plus prorata cost basis, and can be modified, cancelled, or cancelled together
+  - Include avg entry price, unrealized/realized PnL and PnL percent, balances, reserved amounts, total portfolio value, YTD equity curve, YTD order/volume/win-rate stats, and a paginated side-filterable history
   - No wallet-reset feature
   - Trading requires fresh live WebSocket price; cached/stale prices must never authorize orders
   - When live pricing unavailable: retain cached charts/balances/history, mark stale, disable trading
   - Portfolio valuation is one derived status (live/stale/cash-only/unavailable); a stale quote is shown with an as-of marker but never authorizes orders, and a zero-BTC wallet values exactly at its total USD balance
+  - Android background service keeps limit matching and fill notifications alive off-screen; manual orders still need a foreground app and a fresh tick
+  - Android navigation is a Destination enum with rememberSaveable; navigation3 is catalog-only
+  - iOS is a read-only price/balance shell with no trading UI and no intents
 
   Engineering conventions:
   - Networking: Ktor Client (core, okhttp, websockets) + kotlinx.serialization
   - Storage: SQLDelight with .sq schema and .sqm migrations; exact-decimal values as TEXT via column adapters
   - DI: Koin (koin-core, koin-android, koin-compose)
   - Testing: MockK + kotlin.test
-  - Navigation: Navigation 3 with explicit back stack
+  - Navigation: single-activity Destination enum saved with rememberSaveable; navigation3 is catalog-only
   - Charting: Vico candlestick layer (com.patrykandpatrick.vico:compose-m3, Compose Multiplatform)
   - Async: kotlinx-coroutines with Flow/StateFlow (no RxJava/callbacks in commonMain code)
   - Time: kotlinx-datetime for wall-clock; TimeSource.Monotonic for freshness checks
