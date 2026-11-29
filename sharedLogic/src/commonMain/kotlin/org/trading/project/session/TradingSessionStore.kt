@@ -1,46 +1,28 @@
 package org.trading.project.session
 
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import org.trading.project.data.market.PriceUpdate
 import org.trading.project.data.market.TradeUpdate
 import org.trading.project.data.repository.MarketDataRepository
 import org.trading.project.domain.math.TradeStatistics
-import org.trading.project.domain.model.Candle
-import org.trading.project.domain.model.EquitySeries
 import org.trading.project.domain.model.Interval
 import org.trading.project.domain.model.OrderBookState
-import org.trading.project.domain.model.PriceSnapshot
 import org.trading.project.domain.model.Trade
-import org.trading.project.domain.model.TradeTick
-import org.trading.project.domain.model.ValuationQuote
 import org.trading.project.domain.model.yearToDateStart
 import org.trading.project.domain.port.ConnectivityObserver
 import org.trading.project.domain.port.EquitySeriesStore
 import org.trading.project.domain.port.OrderBookSource
-import org.trading.project.domain.port.OrderBookUpdate
 import org.trading.project.domain.port.TickerRemoteSource
 import org.trading.project.domain.port.WalletStore
-
-private val EQUITY_SERIES_CHECK_INTERVAL = 60.seconds
-private const val UTC_DAY_MILLIS = 86_400_000L
 
 class TradingSessionStore(
     private val scope: CoroutineScope,
@@ -92,23 +74,30 @@ class TradingSessionStore(
     /** Committed limit-order fills, emitted after the ledger transaction succeeds. */
     val limitOrderFills: SharedFlow<Trade> = mutableLimitOrderFills.asSharedFlow()
 
-    private var tickerJob: Job? = null
-    private var freshnessJob: Job? = null
-    private var liveJob: Job? = null
-    private var tradeJob: Job? = null
-    private var equitySeriesJob: Job? = null
-    private var equityBootstrapJob: Job? = null
-    private var orderBookJob: Job? = null
-    private val equitySeriesMutex = Mutex()
-    private var lastSeriesDay: Long? = null
-    private var seriesStartRecorded = false
-    private var lastLiveCandle: Candle? = null
-    private var lastKlineSnapshot: PriceSnapshot? = null
-    private var connectedSession: Long? = null
-    private var started = false
+    private val signals = SessionSignals(
+        scope,
+        sessionState,
+        marketRepository,
+        clock,
+        tickerSource,
+        orderBookSource,
+        equitySeriesStore,
+    )
 
-    /** Monotonic receive time of the newest accepted book frame; null while no book is streaming. */
-    private val lastOrderBookMark = MutableStateFlow<TimeMark?>(null)
+    private val liveMarketFeed = LiveMarketFeed(
+        scope,
+        sessionState,
+        livePrices,
+        tradePrices,
+        marketRepository,
+        limitOrderManager,
+        fillFeedback,
+        chartController,
+        signals,
+        mutableLimitOrderFills,
+    )
+
+    private var started = false
 
     fun start() {
         if (started) return
@@ -128,7 +117,7 @@ class TradingSessionStore(
         }
         scope.launch {
             walletStore.initialize(clock.now())
-            launch { refreshEquitySeries(refreshCandles = true) }
+            launch { signals.refreshEquitySeries(refreshCandles = true) }
             walletStore.observeWallet().collect { wallet ->
                 sessionState.update { it.copy(wallet = wallet) }
             }
@@ -147,9 +136,8 @@ class TradingSessionStore(
         }
         scope.launch {
             foreground.collect { active ->
-                connectedSession = null
-                lastKlineSnapshot = null
-                lastOrderBookMark.value = null
+                liveMarketFeed.clearSession()
+                signals.clearOrderBookMark()
                 sessionState.update {
                     it.copy(
                         foreground = active,
@@ -158,37 +146,33 @@ class TradingSessionStore(
                         orderBookState = OrderBookState.Loading,
                     )
                 }
-                liveJob?.cancel()
-                tickerJob?.cancel()
-                freshnessJob?.cancel()
-                equitySeriesJob?.cancel()
-                equityBootstrapJob?.cancel()
-                orderBookJob?.cancel()
+                liveMarketFeed.cancel()
+                signals.cancel()
                 if (active) {
-                    startLivePrices()
-                    startTicker()
-                    startFreshnessTimer()
-                    startEquitySeries()
-                    startOrderBook()
+                    liveMarketFeed.startPrices()
+                    signals.startTicker()
+                    signals.startFreshnessTimer()
+                    signals.startEquitySeries()
+                    signals.startOrderBook()
                     chartController.selectInterval(sessionState.current.selectedInterval)
-                    scope.launch { refreshEquitySeries(refreshCandles = true) }
+                    scope.launch { signals.refreshEquitySeries(refreshCandles = true) }
                 }
             }
         }
-        startTradeStream()
+        liveMarketFeed.startTradeStream()
         chartController.selectInterval(Interval.ONE_DAY)
     }
 
     private fun refreshAllData() {
-        liveJob?.cancel()
-        tickerJob?.cancel()
+        liveMarketFeed.cancel()
+        signals.cancelTicker()
         chartController.cancel()
-        startLivePrices()
-        startTicker()
+        liveMarketFeed.startPrices()
+        signals.startTicker()
         chartController.selectInterval(sessionState.current.selectedInterval)
         scope.launch {
             walletController.loadLedger()
-            refreshEquitySeries(refreshCandles = true)
+            signals.refreshEquitySeries(refreshCandles = true)
         }
     }
 
@@ -274,178 +258,4 @@ class TradingSessionStore(
             else -> Unit
         }
     }
-
-    private fun startLivePrices() {
-        liveJob = scope.launch {
-            livePrices.collect { update ->
-                when (update) {
-                    is PriceUpdate.Connected -> {
-                        connectedSession = update.sessionId
-                        lastLiveCandle = null
-                        lastKlineSnapshot = null
-                        sessionState.update { it.copy(connected = true, livePrice = null) }
-                    }
-                    PriceUpdate.Disconnected -> {
-                        connectedSession = null
-                        lastKlineSnapshot = null
-                        sessionState.update { it.copy(connected = false, livePrice = null) }
-                    }
-                    is PriceUpdate.Tick -> {
-                        lastKlineSnapshot = update.snapshot
-                        acceptTick(update.snapshot)
-                        persistCompletedLiveCandle(update.snapshot.candle)
-                        if (!seriesStartRecorded && equityBootstrapJob?.isActive != true) {
-                            equityBootstrapJob = scope.launch { refreshEquitySeries(refreshCandles = false) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun acceptTick(snapshot: PriceSnapshot) {
-        val fresh = snapshot.freshnessMark.elapsedNow() <= ExecutionEligibility.FRESHNESS_THRESHOLD
-        sessionState.update {
-            it.copy(
-                livePrice = snapshot.takeIf { fresh },
-                displayQuote = ValuationQuote(snapshot.price, snapshot.receivedAt),
-                connected = true,
-                candles = if (it.selectedInterval == Interval.ONE_MINUTE) chartController.mergeCandle(it.candles, snapshot) else it.candles,
-            )
-        }
-    }
-
-    private fun startTradeStream() {
-        tradeJob = scope.launch {
-            tradePrices.collect { update ->
-                when (update) {
-                    is TradeUpdate.Connected -> sessionState.updateRaw { it.copy(tradesConnected = true) }
-                    TradeUpdate.Disconnected -> sessionState.updateRaw {
-                        it.copy(tradesConnected = false, recentTrades = emptyList())
-                    }
-                    is TradeUpdate.Tick -> acceptTradeTick(update.tick)
-                }
-            }
-        }
-    }
-
-    private fun acceptTradeTick(tick: TradeTick) {
-        val refined = lastKlineSnapshot?.copy(
-            price = tick.price,
-            receivedAt = tick.receivedAt,
-            freshnessMark = tick.freshnessMark,
-        )
-        sessionState.update { state ->
-            val withPrint = state.copy(
-                recentTrades = listOf(tick) + state.recentTrades.take(AppUiState.TRADE_TAPE_LIMIT - 1),
-            )
-            if (refined == null) {
-                withPrint
-            } else {
-                val fresh = refined.freshnessMark.elapsedNow() <= ExecutionEligibility.FRESHNESS_THRESHOLD
-                withPrint.copy(
-                    livePrice = refined.takeIf { fresh },
-                    displayQuote = ValuationQuote(refined.price, refined.receivedAt),
-                )
-            }
-        }
-        // Matching does not need a kline snapshot: a fresh live trade tick alone may
-        // settle a resting limit order, including while the app is backgrounded.
-        scope.launch { matchLimitOrders(tick) }
-    }
-
-    private suspend fun matchLimitOrders(tick: TradeTick) {
-        val fills = limitOrderManager.onTradeTick(tick)
-        if (fills.isEmpty()) return
-        val last = fills.last()
-        sessionState.update { it.copy(lastFill = last, ledger = fills.reversed() + it.ledger) }
-        fills.forEach { mutableLimitOrderFills.emit(it) }
-        fillFeedback.scheduleDismiss()
-    }
-
-    private suspend fun persistCompletedLiveCandle(candle: Candle) {
-        val completed = lastLiveCandle
-        if (completed != null && completed.openTime != candle.openTime) {
-            recoverOperation { marketRepository.cacheLiveCandle(completed) }
-        }
-        lastLiveCandle = candle
-    }
-
-    private fun startFreshnessTimer() {
-        freshnessJob = scope.launch {
-            while (true) {
-                delay(ExecutionEligibility.REEVALUATION_INTERVAL)
-                val bookIdle = lastOrderBookMark.value?.elapsedNow()
-                sessionState.update { state ->
-                    val expired = state.livePrice?.freshnessMark?.elapsedNow()
-                        ?.let { it > ExecutionEligibility.FRESHNESS_THRESHOLD } == true
-                    val priced = if (expired) state.copy(livePrice = null) else state
-                    if (bookIdle == null) {
-                        priced
-                    } else {
-                        priced.copy(
-                            orderBookState = bookStateAfterSilence(bookIdle, priced.orderBookState),
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    private fun startTicker() {
-        tickerJob = scope.launch {
-            while (true) {
-                recoverOperation { tickerSource.statistics() }
-                    .onSuccess { ticker -> sessionState.update { it.copy(ticker = ticker, tickerStale = false) } }
-                    .onFailure { sessionState.update { it.copy(tickerStale = true) } }
-                delay(60.seconds)
-            }
-        }
-    }
-
-    private fun startEquitySeries() {
-        equitySeriesJob = scope.launch {
-            while (true) {
-                delay(EQUITY_SERIES_CHECK_INTERVAL)
-                val day = utcDay(clock.now())
-                if (day != lastSeriesDay || !seriesStartRecorded) {
-                    refreshEquitySeries(refreshCandles = day != lastSeriesDay)
-                }
-            }
-        }
-    }
-
-    private fun startOrderBook() {
-        orderBookJob = scope.launch {
-            orderBookSource.orderBook().collect { update ->
-                when (update) {
-                    is OrderBookUpdate.Snapshot -> {
-                        lastOrderBookMark.value = TimeSource.Monotonic.markNow()
-                        sessionState.update { it.copy(orderBookState = OrderBookState.Ready(update.orderBook)) }
-                    }
-                    OrderBookUpdate.Disconnected -> {
-                        lastOrderBookMark.value = null
-                        sessionState.update { it.copy(orderBookState = OrderBookState.Loading) }
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun refreshEquitySeries(refreshCandles: Boolean) {
-        equitySeriesMutex.withLock {
-            if (refreshCandles) recoverOperation { marketRepository.refresh(Interval.ONE_DAY) }
-            val now = clock.now()
-            val currentPrice = sessionState.current.livePrice?.price
-            val started = recoverOperation { equitySeriesStore.rebuild(now, currentPrice) }.getOrDefault(false)
-            val points = recoverOperation { equitySeriesStore.series(yearToDateStart(now, TimeZone.UTC)) }
-                .getOrDefault(emptyList())
-            seriesStartRecorded = seriesStartRecorded || started
-            lastSeriesDay = utcDay(now)
-            sessionState.update { it.copy(equitySeries = EquitySeries(points)) }
-        }
-    }
-
-    private fun utcDay(instant: Instant): Long = instant.toEpochMilliseconds() / UTC_DAY_MILLIS
-
 }
