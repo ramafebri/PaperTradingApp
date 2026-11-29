@@ -131,7 +131,7 @@ internal object DateAxisTicks {
         return ticks
     }
 
-    /** Mondays 00:00 UTC. Week 0 starts on 1970-01-05; epoch day 0 is a Thursday. */
+    /** Mondays 00:00 UTC. Epoch day 0 is a Thursday, so week 0's Monday is epoch day -3 (1969-12-29). */
     private fun weeklyTicks(startMillis: Long, endMillis: Long, stride: Int): List<Long> {
         val startWeek = floorDiv(floorDiv(startMillis, DAY) + 3, WEEK_DAYS)
         var week = ceilDiv(startWeek, stride.toLong()) * stride
